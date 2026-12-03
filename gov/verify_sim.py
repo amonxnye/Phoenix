@@ -1862,6 +1862,45 @@ try:
     check("the compute readout works for a service name, read from the api. host",
           _calls[:1] == ["https://api.ripaplatform.com/healthz"], str(_calls))
     os.environ.pop("BRAIN_BASE_URL"); os.environ["BRAIN_MODEL"] = "llama3.1:8b"
+    # DeepSeek as the runtime backup: a call the gateway fails is made once more on DeepSeek
+    import openai as _oa
+    _seen = []
+    class _FakeOpenAI:
+        def __init__(self, api_key=None, base_url=None, **kw): self.base_url = base_url
+        def with_options(self, **kw): return self
+        @property
+        def chat(self): return self
+        @property
+        def completions(self): return self
+        def create(self, **kw):
+            _seen.append((self.base_url, kw["model"]))
+            if "deepseek" not in self.base_url:
+                raise ConnectionError("gateway down")
+            m = type("M", (), {"content": "from deepseek", "reasoning_content": None})()
+            c = type("C", (), {"message": m, "finish_reason": "stop"})()
+            return type("R", (), {"choices": [c], "usage": None, "model": kw["model"]})()
+    _real_oa, _oa.OpenAI = _oa.OpenAI, _FakeOpenAI
+    _rt, _bo = B.netretry.RETRIES, B.netretry.BACKOFF_S
+    B.netretry.RETRIES, B.netretry.BACKOFF_S = 0, 0.0
+    try:
+        os.environ["DEEPSEEK_API_KEY"] = "sk-ds"
+        B.netretry.reset()
+        _out = B._chat([{"role": "user", "content": "hi"}], 20, 0.2, "t-backup")
+        check("with DEEPSEEK_API_KEY set, a call the gateway fails is answered by DeepSeek",
+              _out == "from deepseek" and _seen[0][0] == B.DEFAULT_BASE_URL
+              and _seen[-1] == ("https://api.deepseek.com", B._model()), str(_seen))
+        os.environ.pop("DEEPSEEK_API_KEY"); _seen.clear(); B.netretry.reset()
+        try:
+            B._chat([{"role": "user", "content": "hi"}], 20, 0.2, "t-backup"); _raised = False
+        except ConnectionError:
+            _raised = True
+        check("…and without that key the failure still reaches the caller (the rules answer)",
+              _raised and all("deepseek" not in u for u, _ in _seen), str(_seen))
+    finally:
+        _oa.OpenAI = _real_oa
+        B.netretry.RETRIES, B.netretry.BACKOFF_S = _rt, _bo
+        B.netretry.reset()
+        os.environ.pop("DEEPSEEK_API_KEY", None)
     # the native Ollama transport: think:false in the body, thinking read out of the reply
     class _Resp:
         def __init__(self, body): self._b = body
