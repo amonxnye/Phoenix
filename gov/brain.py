@@ -21,6 +21,7 @@ capped and gated, never executed blindly.
 import json as _json_mod
 import re
 import os
+import sys
 import time as _time
 
 import netretry                                # the project's one retry policy
@@ -155,6 +156,8 @@ def _attempt_timeout(at_least: float = 0.0) -> float:
 RESOURCES = ("food", "wood", "gold")
 DEFAULT_BASE_URL = "https://api.ripaplatform.com/v1"    # the platform's own gateway
 DEFAULT_MODEL = "qwen3:30b"                             # the largest model it serves today
+SERVICE_NAME = re.compile(r"[A-Za-z0-9._-]+")              # what the service API accepts
+_BAD_SERVICE_WARNED: set = set()
 
 
 def _model() -> str:
@@ -178,10 +181,21 @@ def provider() -> dict | None:
     if key:
         base = base or DEFAULT_BASE_URL
         kind = "anthropic" if "anthropic" in base else "openai"
+        model = os.environ.get("BRAIN_MODEL", "").strip()
+        if "://svc.ripaplatform.com" in base:
+            # The service API takes a service NAME, never defaults one, and self-registers any
+            # new name — so a guessed name would spend one of the gateway's limited service
+            # slots. Letters, digits, "." "_" "-" only; anything else is a 400 on every call.
+            if not SERVICE_NAME.fullmatch(model):
+                if model not in _BAD_SERVICE_WARNED:          # provider() runs on every call: say it once
+                    _BAD_SERVICE_WARNED.add(model)
+                    print(f"[brain] BRAIN_MODEL={model!r} is not a service name for {base} "
+                          "(letters, digits, . _ - only); brain off", file=sys.stderr)
+                return None
+            return {"kind": kind, "base_url": base, "key": key, "model": model}
         default_model = ("claude-sonnet-5" if kind == "anthropic"
-                         else DEFAULT_MODEL if base == DEFAULT_BASE_URL else _model())
-        return {"kind": kind, "base_url": base, "key": key,
-                "model": os.environ.get("BRAIN_MODEL", "").strip() or default_model}
+                         else DEFAULT_MODEL if "api.ripaplatform.com" in base else _model())
+        return {"kind": kind, "base_url": base, "key": key, "model": model or default_model}
     if os.environ.get("DEEPSEEK_API_KEY"):
         return {"kind": "openai", "base_url": "https://api.deepseek.com",
                 "key": os.environ["DEEPSEEK_API_KEY"], "model": _model()}
@@ -335,7 +349,7 @@ def gateway_status(p: dict | None = None) -> dict:
     /api/version and /api/ps behind the same key; a readout, retried once at most."""
     import urllib.request
     p = p or provider()
-    if not p or p["kind"] != "openai" or ":" not in p["model"]:
+    if not p or p["kind"] != "openai" or (":" not in p["model"] and "ripaplatform" not in p["base_url"]):
         return {"error": "not an Ollama gateway"}
     root = p["base_url"].rstrip("/").removesuffix("/v1")
     # The service API (svc.) serves only chat; the compute readout lives on the api. host.

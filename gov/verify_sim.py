@@ -1839,6 +1839,29 @@ try:
           B.provider()["base_url"] == "https://api.deepseek.com")
     os.environ["BRAIN_API_KEY"], os.environ["BRAIN_MODEL"] = "sk-test", "llama3.1:8b"
     check("BRAIN_MODEL picks another model the gateway serves", B.provider()["model"] == "llama3.1:8b")
+    # the service API (svc.): a service NAME is required and has a fixed alphabet (its llms.txt)
+    os.environ["BRAIN_BASE_URL"], os.environ["BRAIN_MODEL"] = "https://svc.ripaplatform.com/v1", "ridelink-chat"
+    check("a valid service name on svc. is used as the model", B.provider()["model"] == "ridelink-chat")
+    os.environ["BRAIN_MODEL"] = ""
+    check("svc. without BRAIN_MODEL turns the brain off — no guessed name self-registers a service",
+          B.provider() is None)
+    os.environ["BRAIN_MODEL"] = "qwen3:30b"
+    check("svc. with a name outside letters/digits/._- turns the brain off instead of a 400 on every call",
+          B.provider() is None)
+    os.environ["BRAIN_BASE_URL"], os.environ["BRAIN_MODEL"] = "https://api.ripaplatform.com/v1/", ""
+    check("the api. gateway keeps its own default model with a trailing slash too",
+          B.provider()["model"] == B.DEFAULT_MODEL)
+    _calls = []
+    _uo = B.netretry.urlopen
+    B.netretry.urlopen = lambda req, **kw: _calls.append(req.full_url) or (_ for _ in ()).throw(OSError("offline"))
+    try:
+        B.gateway_status({"kind": "openai", "base_url": "https://svc.ripaplatform.com/v1",
+                          "key": "k", "model": "ridelink-chat"})
+    finally:
+        B.netretry.urlopen = _uo
+    check("the compute readout works for a service name, read from the api. host",
+          _calls[:1] == ["https://api.ripaplatform.com/healthz"], str(_calls))
+    os.environ.pop("BRAIN_BASE_URL"); os.environ["BRAIN_MODEL"] = "llama3.1:8b"
     # the native Ollama transport: think:false in the body, thinking read out of the reply
     class _Resp:
         def __init__(self, body): self._b = body
