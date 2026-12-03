@@ -11,7 +11,9 @@ Provider selection (first match wins):
       OpenAI-compatible endpoint by base URL, or the native Anthropic API when the
       base URL contains 'anthropic'.
   DEEPSEEK_API_KEY                                — the original provider, kept as a
-      fallback for a deployment that has not switched.
+      fallback for a deployment that has not switched. Set ALONGSIDE BRAIN_API_KEY it
+      is the runtime backup: a call the gateway fails (after its own retries and
+      BRAIN_MODEL_FALLBACKS) is made once more on DeepSeek before the rules answer.
 
 Rule-based is the fallback and runs with no key. The model only ever *proposes* —
 every irreversible action still stops at the human gate, so a bad decision here is
@@ -584,7 +586,21 @@ def _chat(messages: list, max_tokens: int, temperature: float, purpose: str,
                         attempts=netretry.last().get("attempts", 1),
                         gave_up=netretry.last().get("gave_up", ""))
         _log_call(p, purpose, t0, None, False, f"{e}{netretry.describe(e)}")
+        bak = _backup(p, e)
+        if bak is not None:
+            netretry._emit("provider_fallback", _host(p), f"{p['model']} failed — DeepSeek answers this call")
+            return _chat(messages, max_tokens, temperature, purpose, extra_body, provider_override=bak)
         raise
+
+
+def _backup(p: dict, e: Exception) -> dict | None:
+    """DeepSeek, when its key is set and the call that failed went anywhere else. The
+    gateway's own retries, breaker and model fallbacks have already run by now; this is
+    the last line before the rules answer. A spent turn budget is not a provider failure."""
+    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    if not key or "api.deepseek.com" in p.get("base_url", "") or isinstance(e, BudgetSpent):
+        return None
+    return {"kind": "openai", "base_url": "https://api.deepseek.com", "key": key, "model": _model()}
 
 
 def _maybe_traceable(fn):
