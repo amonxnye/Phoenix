@@ -51,7 +51,16 @@ const W=24,H=16, wx=x=>x-(W-1)/2, wz=y=>y-(H-1)/2;
 
 /* ---------------- engine / scene ---------------- */
 const canvas=document.getElementById('c');
-const engine=new BABYLON.Engine(canvas,true,{preserveDrawingBuffer:true,stencil:true});
+let engine;
+try{engine=new BABYLON.Engine(canvas,true,{preserveDrawingBuffer:true,stencil:true});}
+catch(e){ /* WebGL off, hardware acceleration off, or GPU blocklisted */
+  const m=document.createElement('div'); m.className='hud'; m.id='nogl';
+  m.innerHTML='The 3D view needs WebGL, and this browser has it turned off.<br>'
+    +'Turn on hardware acceleration in your browser settings, or open the <a href="/map" style="color:#e0b23a;pointer-events:auto">2D map</a>.';
+  m.style.cssText='top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:auto';
+  document.body.appendChild(m);
+  throw new Error('WebGL unavailable: showing the 2D map link instead');
+}
 const scene=new BABYLON.Scene(engine);
 scene.clearColor=BABYLON.Color4.FromHexString('#0d0b16ff');
 scene.fogMode=BABYLON.Scene.FOGMODE_EXP2; scene.fogDensity=0.011;
