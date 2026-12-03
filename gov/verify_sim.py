@@ -1820,6 +1820,10 @@ _csrc = open(os.path.join(HERE, "sim_console.py")).read()
 check("the review page is served by the console with the shared palette and a nav link",
       "Model review" in _MP.PAGE and "MODELS_PAGE = _page(" in _csrc and 'href="/models"' in _SC.NAV
       and '"/api/models"' in _csrc)
+check("the review page can test a model through a POST (console-token gated) that is rate-limited",
+      "/api/models/test" in _MP.PAGE and 'self.path == "/api/models/test"' in _csrc
+      and _csrc.index('self.path == "/api/models/test"') > _csrc.index("def do_POST")
+      and "MODEL_TEST_GAP_S" in _csrc)
 
 # ── provider selection: the platform's own gateway is the default, DeepSeek the fallback ──
 _envs = {k: os.environ.get(k) for k in ("BRAIN_API_KEY", "BRAIN_BASE_URL", "BRAIN_MODEL", "DEEPSEEK_API_KEY")}
@@ -1896,11 +1900,32 @@ try:
             _raised = True
         check("…and without that key the failure still reaches the caller (the rules answer)",
               _raised and all("deepseek" not in u for u, _ in _seen), str(_seen))
+        # the models page's Test button: one model, no backup, the error in full
+        os.environ["DEEPSEEK_API_KEY"] = "sk-ds"; os.environ["BRAIN_MODEL_FALLBACKS"] = "qwen3:8b"
+        _seen.clear(); B.netretry.reset()
+        _tt = B.test_targets()
+        check("the test targets are the configured model, each listed fallback, and the DeepSeek backup — no keys",
+              [t["id"] for t in _tt] == ["primary", "fallback:qwen3:8b", "deepseek"]
+              and "sk-" not in B._json_mod.dumps(_tt), str(_tt))
+        for _ in range(B.netretry.BREAK_AFTER):           # real calls have opened the gateway's breaker
+            B.netretry._report(B._host(B.provider()), True, False)
+        _r = B.test_model("primary")
+        check("a failing model's test reports ITS failure with the error text — DeepSeek never answers for it, "
+              "and an open breaker does not hide the real error",
+              _r["ok"] is False and "gateway down" in _r["error"] and _r["model"] == "llama3.1:8b"
+              and all("deepseek" not in u for u, _ in _seen), str(_r) + str(_seen))
+        B.netretry.reset()
+        _r = B.test_model("deepseek")
+        check("the DeepSeek backup can be tested on its own: ok, latency and the reply",
+              _r["ok"] is True and _r["reply"] == "from deepseek" and isinstance(_r["latency_ms"], int), str(_r))
+        check("a target the server did not offer is refused, not called",
+              B.test_model("fallback:not-listed")["ok"] is False and B.test_model("x")["ok"] is False)
     finally:
         _oa.OpenAI = _real_oa
         B.netretry.RETRIES, B.netretry.BACKOFF_S = _rt, _bo
         B.netretry.reset()
         os.environ.pop("DEEPSEEK_API_KEY", None)
+        os.environ.pop("BRAIN_MODEL_FALLBACKS", None)
     # the native Ollama transport: think:false in the body, thinking read out of the reply
     class _Resp:
         def __init__(self, body): self._b = body

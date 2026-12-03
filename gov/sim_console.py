@@ -41,6 +41,7 @@ TICK = float(os.environ.get("WORLD_TICK", "3"))
 # inside the watchdog's patience (max(20 × TICK, 300) s), so a slow model can make a
 # turn duller but can never make the world restart.
 DRIVER_MODEL_BUDGET_S = min(float(os.environ.get("DRIVER_MODEL_BUDGET_S", "180")), max(20 * TICK, 300) - 60)
+MODEL_TEST_GAP_S = 10            # the models page's Test button: at most one real call per 10s
 # Article IV.7 — tacit consent: a decision queued for the human this long goes back
 # to the Board for a final vote; quorum yes proceeds AS IF approved, loudly logged.
 TACIT_CONSENT_S = int(os.environ.get("TACIT_CONSENT_S", "3600"))
@@ -2069,6 +2070,7 @@ class Handler(BaseHTTPRequestHandler):
     # ── analytics: who is watching, PERMANENTLY recorded (anchor.visitors) ───
     _TOUCHED: dict = {}                           # visitor hash → last DB write ts
     _CHAT_LAST: dict = {}                         # visitor hash → last chat ts
+    _MODEL_TEST = {"lock": threading.Lock(), "last": 0.0}   # one model test at a time, spaced
 
     def _visitor(self) -> str:
         """Identify the visitor (hash of ip+ua, nothing stored beyond that) and
@@ -2317,6 +2319,7 @@ class Handler(BaseHTTPRequestHandler):
                                  policy={"retries": netretry.RETRIES, "backoff_s": netretry.BACKOFF_S,
                                          "break_after": netretry.BREAK_AFTER, "cool_s": netretry.COOL_S})
             d["gateway"] = brain.gateway_status(p) if p else {"error": "no model configured"}
+            d["test_targets"] = brain.test_targets()
             return self._send(200, json.dumps(d))
         if self.path == "/map":
             self._count_view()
@@ -2655,6 +2658,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(401, json.dumps({"error": "console token required", "needs": "console"}))
         if self.path.startswith("/api/admin/"):         # POWER; full reset also needs ADMIN_TOKEN
             return self._admin_post()
+        if self.path == "/api/models/test":             # POWER: spends a real model call
+            mt = Handler._MODEL_TEST
+            wait = MODEL_TEST_GAP_S - (time.time() - mt["last"])
+            if wait > 0:
+                return self._send(429, json.dumps({"error": f"one test every {MODEL_TEST_GAP_S}s — try again in {int(wait) + 1}s"}))
+            if not mt["lock"].acquire(blocking=False):
+                return self._send(409, json.dumps({"error": "another model test is running"}))
+            try:
+                mt["last"] = time.time()
+                target = str(self._read_json().get("target") or "")[:200]
+                return self._send(200, json.dumps(brain.test_model(target)))
+            finally:
+                mt["last"] = time.time()
+                mt["lock"].release()
         if self.path.startswith("/api/mechanic/"):      # POWER: gated by the token above
             code, ctype, body = _mechanic_web().handle_post(self.path, self._read_json())
             return self._send(code, body, ctype)
