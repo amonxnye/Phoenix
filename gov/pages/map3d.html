@@ -72,7 +72,13 @@ const $ = id => document.getElementById(id), q = new URLSearchParams(location.se
 const store = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
 
 /* ── renderer, scene, camera ─────────────────────────────────────────────────────── */
-const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+let renderer;
+try { renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'}); }
+catch (e) {   // WebGL off, hardware acceleration off, or GPU blocklisted
+  $('boot').innerHTML = '<div>The 3D world needs WebGL, and this browser has it turned off.</div>'
+    + '<div>Turn on hardware acceleration in your browser settings, or open the <a href="/map" style="color:var(--gold)">2D map</a>.</div>';
+  await new Promise(() => {});   // stop here: nothing below can run without a renderer
+}
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
