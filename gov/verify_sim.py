@@ -1858,9 +1858,9 @@ try:
     os.environ["BRAIN_BASE_URL"], os.environ["BRAIN_MODEL"] = "https://api.ripaplatform.com/v1/", ""
     check("the api. gateway keeps its own default model with a trailing slash too",
           B.provider()["model"] == B.DEFAULT_MODEL)
-    _calls = []
+    _calls, _keys = [], []
     _uo = B.netretry.urlopen
-    B.netretry.urlopen = lambda req, **kw: _calls.append(req.full_url) or (_ for _ in ()).throw(OSError("offline"))
+    B.netretry.urlopen = lambda req, **kw: (_calls.append(req.full_url), _keys.append(kw.get("key"))) and (_ for _ in ()).throw(OSError("offline"))
     try:
         B.gateway_status({"kind": "openai", "base_url": "https://svc.ripaplatform.com/v1",
                           "key": "k", "model": "ridelink-chat"})
@@ -1868,6 +1868,8 @@ try:
         B.netretry.urlopen = _uo
     check("the compute readout works for a service name, read from the api. host",
           _calls[:1] == ["https://api.ripaplatform.com/healthz"], str(_calls))
+    check("the readout's failures count against the api. host it reads, never the svc. host that serves chat",
+          _keys[:1] == ["api.ripaplatform.com"], str(_keys))
     os.environ.pop("BRAIN_BASE_URL"); os.environ["BRAIN_MODEL"] = "llama3.1:8b"
     # DeepSeek as the runtime backup: a call the gateway fails is made once more on DeepSeek
     import openai as _oa
