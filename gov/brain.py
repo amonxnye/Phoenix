@@ -11,7 +11,9 @@ Provider selection (first match wins):
       OpenAI-compatible endpoint by base URL, or the native Anthropic API when the
       base URL contains 'anthropic'.
   DEEPSEEK_API_KEY                                — the original provider, kept as a
-      fallback for a deployment that has not switched.
+      fallback for a deployment that has not switched. Set ALONGSIDE BRAIN_API_KEY it
+      is the runtime backup: a call the gateway fails (after its own retries and
+      BRAIN_MODEL_FALLBACKS) is made once more on DeepSeek before the rules answer.
 
 Rule-based is the fallback and runs with no key. The model only ever *proposes* —
 every irreversible action still stops at the human gate, so a bad decision here is
@@ -21,6 +23,7 @@ capped and gated, never executed blindly.
 import json as _json_mod
 import re
 import os
+import sys
 import time as _time
 
 import netretry                                # the project's one retry policy
@@ -155,6 +158,8 @@ def _attempt_timeout(at_least: float = 0.0) -> float:
 RESOURCES = ("food", "wood", "gold")
 DEFAULT_BASE_URL = "https://api.ripaplatform.com/v1"    # the platform's own gateway
 DEFAULT_MODEL = "qwen3:30b"                             # the largest model it serves today
+SERVICE_NAME = re.compile(r"[A-Za-z0-9._-]+")              # what the service API accepts
+_BAD_SERVICE_WARNED: set = set()
 
 
 def _model() -> str:
@@ -178,10 +183,21 @@ def provider() -> dict | None:
     if key:
         base = base or DEFAULT_BASE_URL
         kind = "anthropic" if "anthropic" in base else "openai"
+        model = os.environ.get("BRAIN_MODEL", "").strip()
+        if "://svc.ripaplatform.com" in base:
+            # The service API takes a service NAME, never defaults one, and self-registers any
+            # new name — so a guessed name would spend one of the gateway's limited service
+            # slots. Letters, digits, "." "_" "-" only; anything else is a 400 on every call.
+            if not SERVICE_NAME.fullmatch(model):
+                if model not in _BAD_SERVICE_WARNED:          # provider() runs on every call: say it once
+                    _BAD_SERVICE_WARNED.add(model)
+                    print(f"[brain] BRAIN_MODEL={model!r} is not a service name for {base} "
+                          "(letters, digits, . _ - only); brain off", file=sys.stderr)
+                return None
+            return {"kind": kind, "base_url": base, "key": key, "model": model}
         default_model = ("claude-sonnet-5" if kind == "anthropic"
-                         else DEFAULT_MODEL if base == DEFAULT_BASE_URL else _model())
-        return {"kind": kind, "base_url": base, "key": key,
-                "model": os.environ.get("BRAIN_MODEL", "").strip() or default_model}
+                         else DEFAULT_MODEL if "api.ripaplatform.com" in base else _model())
+        return {"kind": kind, "base_url": base, "key": key, "model": model or default_model}
     if os.environ.get("DEEPSEEK_API_KEY"):
         return {"kind": "openai", "base_url": "https://api.deepseek.com",
                 "key": os.environ["DEEPSEEK_API_KEY"], "model": _model()}
@@ -335,7 +351,7 @@ def gateway_status(p: dict | None = None) -> dict:
     /api/version and /api/ps behind the same key; a readout, retried once at most."""
     import urllib.request
     p = p or provider()
-    if not p or p["kind"] != "openai" or ":" not in p["model"]:
+    if not p or p["kind"] != "openai" or (":" not in p["model"] and "ripaplatform" not in p["base_url"]):
         return {"error": "not an Ollama gateway"}
     root = p["base_url"].rstrip("/").removesuffix("/v1")
     # The service API (svc.) serves only chat; the compute readout lives on the api. host.
@@ -398,7 +414,7 @@ def _ollama_chat(p: dict, messages: list, max_tokens: int, temperature: float,
                  "User-Agent": USER_AGENT})
     with netretry.urlopen(req, timeout=float(os.environ.get("BRAIN_TIMEOUT_S", "300")),
                           what=f"{p['model']} {purpose} native", idempotent=True,  # a read with a cost
-                          key=_host(p), deadline=_deadline()) as r:
+                          key=_bkey(p), deadline=_deadline()) as r:
         d = _json_mod.loads(r.read())
     msg = d.get("message") or {}
     out, inline = _split_think((msg.get("content") or "").strip())
@@ -416,6 +432,12 @@ def _ollama_chat(p: dict, messages: list, max_tokens: int, temperature: float,
 def _host(p: dict) -> str:
     from urllib.parse import urlparse
     return urlparse(p.get("base_url", "")).netloc or p.get("base_url", "")
+
+
+def _bkey(p: dict) -> str:
+    """The circuit-breaker key for a call. A console test ("probe") goes around the
+    breaker: it must reach the host and show the real error, not "circuit open"."""
+    return "" if p.get("probe") else _host(p)
 
 
 def _split_think(text: str) -> tuple[str, str]:
@@ -523,7 +545,7 @@ def _chat(messages: list, max_tokens: int, temperature: float, purpose: str,
                     resp = netretry.call(
                         lambda: _collect_stream(client.with_options(timeout=min(STREAM_GAP_S, total)).chat.completions.create(
                             stream=True, stream_options={"include_usage": True}, **kw), total),
-                        what=f"{p['model']} {purpose} (streamed)", idempotent=True, key=_host(p), deadline=_deadline())
+                        what=f"{p['model']} {purpose} (streamed)", idempotent=True, key=_bkey(p), deadline=_deadline())
                 except Exception as se:                    # noqa: BLE001 — classified below
                     if netretry.status_of(se) in (400, 404, 405, 415, 422, 501):
                         STREAM_OFF.add(p["base_url"])      # this host does not stream: plain calls from now on
@@ -535,7 +557,7 @@ def _chat(messages: list, max_tokens: int, temperature: float, purpose: str,
             if resp is None:
                 resp = netretry.call(lambda: client.with_options(timeout=_attempt_timeout(think_wait)).chat.completions.create(**kw),
                                      what=f"{p['model']} {purpose}", idempotent=True,
-                                     key=_host(p), deadline=_deadline())
+                                     key=_bkey(p), deadline=_deadline())
             msg = resp.choices[0].message
             out, usage = (msg.content or "").strip(), resp.usage
             # The service API routes a service NAME to a model and says which one served;
@@ -558,7 +580,7 @@ def _chat(messages: list, max_tokens: int, temperature: float, purpose: str,
         _log_call(p, purpose, t0, usage, True, served=LAST_RAW.get("served_model", ""))
         return out
     except Exception as e:
-        if netretry.status_of(e) == 403 and "model_disabled" in netretry.body_of(e):
+        if not p.get("probe") and netretry.status_of(e) == 403 and "model_disabled" in netretry.body_of(e):
             DISABLED.add(p["model"])
             netretry._emit("model_disabled", _host(p), f"{p['model']} switched off by the administrator")
             nxt = _fallback(p)
@@ -570,7 +592,89 @@ def _chat(messages: list, max_tokens: int, temperature: float, purpose: str,
                         attempts=netretry.last().get("attempts", 1),
                         gave_up=netretry.last().get("gave_up", ""))
         _log_call(p, purpose, t0, None, False, f"{e}{netretry.describe(e)}")
+        bak = None if p.get("probe") else _backup(p, e)
+        if bak is not None:
+            netretry._emit("provider_fallback", _host(p), f"{p['model']} failed — DeepSeek answers this call")
+            return _chat(messages, max_tokens, temperature, purpose, extra_body, provider_override=bak)
         raise
+
+
+def _backup(p: dict, e: Exception) -> dict | None:
+    """DeepSeek, when its key is set and the call that failed went anywhere else. The
+    gateway's own retries, breaker and model fallbacks have already run by now; this is
+    the last line before the rules answer. A spent turn budget is not a provider failure."""
+    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    if not key or "api.deepseek.com" in p.get("base_url", "") or isinstance(e, BudgetSpent):
+        return None
+    return {"kind": "openai", "base_url": "https://api.deepseek.com", "key": key, "model": _model()}
+
+
+# ── testing one model from the console ─────────────────────────────────────────
+TEST_PROMPT = "Reply with the single word: ready"
+
+
+def test_targets() -> list[dict]:
+    """What the models page can test: the configured model, each BRAIN_MODEL_FALLBACKS
+    entry, and the DeepSeek backup when its key is set. No keys leave this function."""
+    p = provider()
+    if not p:
+        return []
+    out = [{"id": "primary", "label": "configured", "model": p["model"], "host": _host(p)}]
+    for m in [x.strip() for x in os.environ.get("BRAIN_MODEL_FALLBACKS", "").split(",")]:
+        if m and m != p["model"]:
+            out.append({"id": "fallback:" + m, "label": "fallback", "model": m, "host": _host(p)})
+    bak = _backup(p, RuntimeError("test"))
+    if bak is not None:
+        out.append({"id": "deepseek", "label": "DeepSeek backup", "model": bak["model"],
+                    "host": _host(bak)})
+    return out
+
+
+def _test_provider(target: str) -> dict | None:
+    p = provider()
+    if not p:
+        return None
+    if target == "primary":
+        return p
+    if target == "deepseek":
+        return _backup(p, RuntimeError("test"))
+    if target.startswith("fallback:"):
+        m = target.split(":", 1)[1]
+        listed = [x.strip() for x in os.environ.get("BRAIN_MODEL_FALLBACKS", "").split(",")]
+        return dict(p, model=m) if m and m in listed else None
+    return None
+
+
+def test_model(target: str) -> dict:
+    """One short call to one model, through the same seam real calls use (retries,
+    streaming, logging under purpose "model-test") — but with no fallback model, no
+    DeepSeek backup and no circuit breaker, so the answer is about THIS model alone.
+    Returns what a human needs to judge it: ok, latency, a reply snippet, the full error."""
+    p = _test_provider(target)
+    if p is None:
+        return {"ok": False, "target": target, "error": "no such test target on this server"}
+    t0 = _time.time()
+    res = {"target": target, "model": p["model"], "host": _host(p)}
+    try:
+        out = _chat([{"role": "user", "content": TEST_PROMPT}], 16, 0.0, "model-test",
+                    provider_override=dict(p, probe=True))
+        res.update(ok=True, reply=(out or "")[:300], empty=not out,
+                   served=LAST_RAW.get("served_model") or p["model"],
+                   finish_reason=LAST_RAW.get("finish_reason") or "")
+    except Exception as e:                         # noqa: BLE001 — the error IS the result
+        body = netretry.body_of(e)
+        msg = f"{type(e).__name__}: {e}{netretry.describe(e)}"
+        c = e.__cause__ or e.__context__
+        while c is not None and len(msg) < 1500:     # "Connection error." alone says nothing
+            line = f"\n  caused by {type(c).__name__}: {c}"
+            msg += "" if msg.endswith(line) else line
+            c = c.__cause__ or c.__context__
+        if body and body[:200] not in msg:
+            msg += f"\nresponse body: {body}"
+        res.update(ok=False, status=netretry.status_of(e), error=msg[:2000])
+    res["latency_ms"] = round((_time.time() - t0) * 1000)
+    res["attempts"] = int(netretry.last().get("attempts") or 1)
+    return res
 
 
 def _maybe_traceable(fn):

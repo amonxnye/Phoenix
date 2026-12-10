@@ -193,6 +193,8 @@ td:first-child,th:first-child{text-align:left}
 .two{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;padding:12px 16px;margin:0;font-size:12px}
 dt{color:var(--dim)}dd{margin:0}
+.test{padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
+.test pre{grid-column:1/-1;margin:0;white-space:pre-wrap;word-break:break-word;font:11px ui-monospace,Menlo,monospace;color:var(--sub)}
 </style>
 <header><h1>Model review</h1>
 <span class=meta id=meta>loading…</span></header>
@@ -205,6 +207,7 @@ dt{color:var(--dim)}dd{margin:0}
   <div class=card><h2>Provider now <em id=pnow></em></h2><dl id=prov></dl></div>
   <div class=card><h2>Gateway compute <em>what the server reports about itself</em></h2><dl id=gw></dl><div class=note id=gwnote></div></div>
 </div>
+<div class=card><h2>Test a model <em>one short prompt through the same path real calls use — retries included, no fallback, no backup</em></h2><div id=tests></div></div>
 <div class=card><h2>Per model <em>latency over successful calls; thinking share = reasoning chars / (reasoning + answer)</em></h2><div class=wrap><table id=models></table></div></div>
 <div class=card><h2>Per purpose <em>who is spending the model's time</em></h2><div class=wrap><table id=purposes></table></div></div>
 <div class=card><h2>Hourly <em>calls, errors, latency, output — newest last</em></h2><div class=wrap><table id=hourly></table></div></div>
@@ -221,6 +224,19 @@ const k=v=>v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'k':String(v|
 const ts=t=>t?new Date(t*1000).toLocaleString():'—';
 const pct=v=>((v||0)*100).toFixed(1)+'%';
 let W='24h';
+const RES={};let TOKEN='';try{TOKEN=localStorage.getItem('ctok')||''}catch(e){}
+async function post(path,body,retried){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Console-Token':TOKEN},body:JSON.stringify(body||{})});if(r.status===401&&!retried){const t=prompt('Console token required (CONSOLE_TOKEN on the server):');if(t){TOKEN=t.trim();try{localStorage.setItem('ctok',TOKEN)}catch(e){}return post(path,body,true)}}let d;try{d=await r.json()}catch(e){d={error:'HTTP '+r.status}}if(!r.ok&&d.ok===undefined)d.ok=false;return d}
+let TARGETS=[];
+function renderTests(){
+  $('tests').innerHTML=TARGETS.length?TARGETS.map((t,i)=>{const r=RES[t.id];let out='';
+    if(r==='run')out='<span class=warn>testing… a thinking model can take minutes</span>';
+    else if(r&&r.ok)out=`<span class=good>ok</span> · ${ms(r.latency_ms)}${r.attempts>1?' · '+r.attempts+' attempts':''}${r.served&&r.served!==r.model?' · served by '+esc(r.served):''}`;
+    else if(r)out=`<span class=bad>failed</span>${r.latency_ms!=null?' · '+ms(r.latency_ms):''}${r.attempts>1?' · '+r.attempts+' attempts':''}`;
+    const detail=r&&r!=='run'?`<pre>${r.ok?(r.empty?'(empty reply'+(r.finish_reason?', finish: '+esc(r.finish_reason):'')+')':'reply: '+esc(r.reply)):esc(r.error)}</pre>`:'';
+    return `<div class=test><span><b>${esc(t.model)}</b> <span style="color:var(--dim)">${esc(t.label)} · ${esc(t.host)}</span>${out?'<br>'+out:''}</span><button class=ghost data-t=${i} ${r==='run'?'disabled':''}>test</button>${detail}</div>`}).join(''):'<div class=empty>no model configured — nothing to test</div>';
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{const t=TARGETS[+b.dataset.t];RES[t.id]='run';renderTests();
+    try{RES[t.id]=await post('/api/models/test',{target:t.id})}catch(e){RES[t.id]={ok:false,error:String(e)}}renderTests()});
+}
 function rateCls(r){return r>0.2?'bad':r>0.02?'warn':'good'}
 function row(cells){return '<tr>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>'}
 async function load(){
@@ -239,6 +255,7 @@ async function load(){
   if(g.error){$('gw').innerHTML='';$('gwnote').textContent='not reachable from here: '+g.error}
   else{const hh=g.health||{};$('gw').innerHTML=[['gateway',hh.ok?`<span class=good>up</span> · build ${esc(hh.gateway_build)} · up ${hh.uptime_s>=3600?(hh.uptime_s/3600).toFixed(1)+' h':hh.uptime_s+' s'}`:'<span class=bad>reports not ok</span>'],['server',g.version?'Ollama '+esc(g.version):'—'],['loaded now',(g.loaded||[]).length?g.loaded.map(m=>`<b>${esc(m.model)}</b> · ${m.parameter_size||''} ${m.quantization||''} · ${m.size_gb} GB on disk · ${m.vram_gb} GB in VRAM · until ${esc(m.expires_at||'')}`).join('<br>'):'nothing loaded — the next call pays the load'],['served',(g.available||[]).map(esc).join(', ')||'—']]
     .map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');$('gwnote').textContent='a model that is not in VRAM loads on the first call; Ollama serves one request at a time per model, so latency here includes queueing behind the settlement'}
+  TARGETS=d.test_targets||[];renderTests();
   $('models').innerHTML='<tr><th>model</th><th>calls</th><th>errors</th><th>avg</th><th>p50</th><th>p95</th><th>max</th><th>tok in</th><th>tok out</th><th>tok/s</th><th>think</th><th>retried</th><th>transport</th><th>last seen</th></tr>'+
     (d.models.length?d.models.map(m=>row([`<b>${esc(m.model)}</b><br><span style="color:var(--dim)">${esc(m.provider)}</span>`,m.calls,`<span class=${rateCls(m.error_rate)}>${m.errors} (${pct(m.error_rate)})</span>`,ms(m.avg_latency_ms),ms(m.p50_ms),ms(m.p95_ms),ms(m.max_ms),k(m.prompt_tokens),k(m.completion_tokens),m.tokens_per_s,pct(m.thinking_share),m.retried_calls,esc(m.transports.join(', ')||'openai /v1'),ts(m.last_ts)])).join(''):'<tr><td colspan=14 class=empty>no calls in this window</td></tr>');
   $('purposes').innerHTML='<tr><th>purpose</th><th>calls</th><th>errors</th><th>avg</th><th>p95</th><th>tok in</th><th>tok out</th><th>think</th></tr>'+
