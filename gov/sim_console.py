@@ -1938,7 +1938,7 @@ def _snapshot_build(now: float) -> dict:
             "dev_catalog": sim.dev_catalog(),
             "dev_total_built": sum(d["built"] for d in sim.dev_catalog()),
             "dev_proposal": _S["dev_proposal"],
-            "units": [asdict(u) for u in views],
+            "units": [dict(asdict(u), log=u.log[-20:]) for u in views],   # the last lines only: polled every second
             "balance": balance,
             "spent": active_spent, "cap": G.TOKEN_CAP,
             "events": anchor.event_log(300),
@@ -2982,7 +2982,7 @@ def _page(html: str, **differs) -> str:
 
 PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>The Governor — Age of Empires</title>
+<title>The Governor — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
@@ -2998,6 +2998,8 @@ h1{font-size:15px;margin:0;white-space:nowrap}
 .ops{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--dim)}
 .ops select,.ops input{background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
 .navlink{color:var(--dim)}
+.opsbox summary{margin-top:12px;font-size:12px;color:var(--dim);cursor:pointer}
+@media(min-width:700px){.opsbox summary{display:none}}
 .age{font-size:12px;color:var(--dim);white-space:nowrap}
 .res{display:flex;gap:16px;flex-wrap:wrap}.r b{font-weight:500}.r{color:var(--dim)}.r.food b{color:var(--food)}.r.wood b{color:var(--wood)}.r.gold b{color:var(--gold)}
 main{padding:16px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));max-width:1200px;margin:0 auto}
@@ -3034,6 +3036,15 @@ button.ok{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}button.no{b
 .badge.t0{color:var(--dim)}.badge.t1{color:var(--blue);border-color:#2a3a5a}.badge.t2{color:var(--gold);border-color:#5a4a1a;background:#241a05}
 .mini{display:inline-block;width:70px;height:7px;background:#0e0a05;border:1px solid var(--line);border-radius:5px;overflow:hidden;vertical-align:middle;margin-right:8px}
 .minifill{display:block;height:100%;background:var(--gold)}
+.intro{grid-column:1/-1;display:flex;gap:16px;align-items:flex-start;padding:12px 16px;border:1px solid var(--line);border-radius:10px;color:var(--dim);font-size:12px}
+.intro p{margin:0;flex:1}.intro a{color:var(--gold)}
+#needs{max-height:none}#needs h2 span{color:var(--gold)}
+.need{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
+.need:last-child{border-bottom:0}.need .what{flex:1;min-width:220px}.need .why{display:block;color:var(--dim);font-size:11px}
+.need a{color:var(--gold)}
+#note{position:fixed;right:16px;bottom:16px;z-index:50;max-width:min(420px,calc(100vw - 32px));padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:12px;display:none}
+#note.err{border-color:#5b2a1a;color:var(--alert)}
+button:disabled{opacity:.5;cursor:default}
 </style>
 <header>
   <div class=top>
@@ -3046,24 +3057,30 @@ button.ok{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}button.no{b
     <div class="res" id=res></div>
   </div>
   <div class=vmeta id=vmeta></div>
-  <div class=ops>
+  <details class=opsbox id=opsbox><summary>Operator controls</summary><div class=ops>
     <span>Add villager</span>
-    <select id=addres><option value="">auto</option><option>food</option><option>wood</option><option>gold</option></select>
+    <select id=addres aria-label="Resource for the new villager"><option value="">auto</option><option>food</option><option>wood</option><option>gold</option></select>
     <button class=ok onclick=addAgent()>Add</button>
-    <span>Cap</span><input id=capin type=number step=10000 style="width:110px">
+    <span>Cap</span><input id=capin type=number step=10000 aria-label="Spend cap in tokens" style="width:110px">
     <button onclick=setCap()>Set</button>
     <span id=capprop class=why></span>
-    <span>Learn</span><input id=topicin placeholder="topic" style="width:130px">
+    <span>Learn</span><input id=topicin placeholder="a topic to learn" aria-label="Topic to learn" style="width:150px">
     <button onclick=ingest()>Ingest</button>
     <span id=brainmode></span>
     <span id=pubstats></span>
-  </div>
+  </div></details>
 </header>
+<script>if(innerWidth>=700)opsbox.open=true</script>
 <div id=ldr style="position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--bg)">
   <div style="color:var(--dim);font-size:12px">Loading</div>
 </div>
 <script>(function(){const of=window.fetch;window.fetch=async(...a)=>{const r=await of(...a);if(r&&r.ok){const l=document.getElementById('ldr');if(l)l.remove();window.fetch=of}return r}})()</script>
 <main>
+  <div class="card wide" id=needs><h2>Needs you <span id=needcount></span></h2><div id=needlist></div></div>
+  <div class=intro id=intro hidden><p>Phoenix runs a fleet of AI agents that build a settlement on their own.
+    You are the human gate: they cannot take an irreversible step, change the vision or overspend without you.
+    Anything that waits for you appears above, under Needs you. See <a href="/rules">the rules they follow</a>
+    and <a href="/flow">why each decision was made</a>.</p><button onclick=hideIntro()>Got it</button></div>
   <div class="card wide"><h2>Fleet</h2>
     <table><thead><tr><th>Unit</th><th>Task</th><th>State</th><th class=num>Rounds</th><th class=num>Compute</th></tr></thead>
       <tbody id=fleet></tbody></table></div>
@@ -3083,6 +3100,7 @@ button.ok{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}button.no{b
   <div class="card wide"><h2>Event log &mdash; permanent (<span id=evcount>0</span> total)
     &nbsp;<select id=logfilter onchange=renderLog() style="background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font:inherit"><option value="">all kinds</option></select></h2>
     <div class=log id=log></div></div>
+  <div id=note role=status aria-live=polite></div>
   <p class=foot>director auto-plays &middot; live over the checkpointer + World + anchor &middot; the game state is the oracle</p>
 </main>
 <script>
@@ -3102,7 +3120,7 @@ async function tick(){
     <span class="r wood">wood <b>${d.world.wood}</b></span>
     <span class="r gold">gold <b>${d.world.gold}</b></span>`;
   fleet.innerHTML=d.units.map(u=>`<tr><td>${esc(u.unit_id)}</td><td>${esc(u.task)}</td>
-    <td><span class="pill ${u.status}"><span class=dot></span>${u.status.replace(/_/g,' ')}</span></td>
+    <td><span class="pill ${u.status}"><span class=dot></span>${u.status==='awaiting_approval'&&u.pending&&u.pending.reversible!==false?'awaiting orders':u.status.replace(/_/g,' ')}</span></td>
     <td class=num>${u.steps}</td><td class=num>${u.tokens.toLocaleString()}</td></tr>`).join('')
     || '<tr><td class=empty colspan=5>no active agents</td></tr>';
   const pend=d.units.filter(u=>u.pending);
@@ -3111,8 +3129,8 @@ async function tick(){
     return `<tr class="${irr?'gate':''}"><td>${esc(u.unit_id)}</td>
       <td>${irr?'<span class=gatemark>gate</span>':''}${esc((u.pending&&u.pending.action)||u.task)}</td>
       <td style=text-align:right>
-        <button class=ok onclick="decide('${esc(u.unit_id)}','${irr?'approve':'back-to-work'}')">${irr?'Approve':'Re-task'}</button>
-        <button class=no onclick="decide('${esc(u.unit_id)}','${irr?'reject':'dismiss'}')">${irr?'Reject':'Dismiss'}</button>
+        <button class=ok onclick="decide('${esc(u.unit_id)}','${irr?'approve':'back-to-work'}',this)">${irr?'Approve':'Re-task'}</button>
+        <button class=no onclick="decide('${esc(u.unit_id)}','${irr?'reject':'dismiss'}',this)">${irr?'Reject':'Dismiss'}</button>
       </td></tr>`}).join('');
   devcount.textContent=d.dev_total_built||0;
   const ranks={};(d.dev_catalog||[]).forEach(x=>{(ranks[x.rank]=ranks[x.rank]||[]).push(x)});
@@ -3170,7 +3188,49 @@ async function tick(){
   if(document.activeElement!==capin) capin.value=d.cap;
   const cp=d.cap_proposal;
   capprop.innerHTML=cp?`Board: ${esc(cp.action)} to <b>${cp.cap.toLocaleString()}</b> <button onclick="applyCap(${cp.cap})">Apply</button>`:'';
+  renderNeeds(d);
 }
+// Every decision that waits for the human, in one place, most binding first.
+let improveParked=0;
+function renderNeeds(d){
+  const rows=[];
+  d.units.filter(u=>u.pending&&u.pending.reversible===false).forEach(u=>{
+    let w=(d.balance||{}).waiting_on_human||'';const i=w.indexOf(u.pending.action);
+    if(i>=0)w=w.slice(i+u.pending.action.length).replace(/^\s*—\s*/,'');
+    rows.push(
+    `<div class=need><span class=gatemark>gate</span><span class=what>${esc(u.pending.action)}
+      <span class=why>${esc(w||'irreversible: the fleet waits for your decision')}</span></span>
+      <button class=ok onclick="decide('${esc(u.unit_id)}','approve',this)">Approve</button>
+      <button class=no onclick="decide('${esc(u.unit_id)}','reject',this)">Reject</button></div>`)});
+  const dp=d.dev_proposal;
+  if(dp) rows.push(`<div class=need><span class=gatemark>gate</span><span class=what>Build ${esc(dp.name)}: ${esc(dp.why||'')}
+      <span class=why>the Governor proposes it · board ${esc(dp.board||'')} · ${dp.board_approved
+        ?'if you stay silent for an hour it is adopted (IV.7)':'the Board voted against it; if you stay silent for an hour it is set aside'}</span></span>
+      <button class=ok onclick="devAct('adopt',this)">Adopt</button>
+      <button class=no onclick="devAct('reject',this)">Reject</button></div>`);
+  const sp=d.strategy&&d.strategy.proposal;
+  if(sp) rows.push(`<div class=need><span class=what>New vision: ${esc(sp.name)}
+      <span class=why>${esc(sp.why||'the Board proposes it')}</span></span>
+      <button class=ok onclick="adopt('${esc(sp.vision)}',this)">Adopt</button></div>`);
+  const cp=d.cap_proposal;
+  if(cp) rows.push(`<div class=need><span class=what>Spend cap: ${esc(cp.action)} to ${cp.cap.toLocaleString()}
+      <span class=why>the Board's suggestion · now ${d.cap.toLocaleString()}</span></span>
+      <button onclick="applyCap(${cp.cap},this)">Apply</button></div>`);
+  if(improveParked) rows.push(`<div class=need><span class=what>${improveParked} code improvement${improveParked>1?'s':''} at the gate
+      <span class=why>verified patches to Phoenix itself wait for a human</span></span>
+      <a href="/improve">Review</a></div>`);
+  needcount.textContent=rows.length?'· '+rows.length:'';
+  const html=rows.join('')||'<div class=empty>Nothing needs you now. The fleet works on its own, and anything irreversible will wait here.</div>';
+  if(html!==needlist._html){needlist._html=html;needlist.innerHTML=html}   // keep focus and disabled buttons between polls
+  document.title=(rows.length?'('+rows.length+') ':'')+'The Governor — Phoenix';
+}
+async function loadImprove(){try{const j=await (await fetch('/api/improve')).json();improveParked=(j.status||{}).parked||0}catch(e){}}
+loadImprove(); setInterval(loadImprove,30000);
+function hideIntro(){intro.hidden=true;try{localStorage.setItem('introSeen','1')}catch(e){}}
+try{if(!localStorage.getItem('introSeen'))intro.hidden=false}catch(e){}
+let noteT;
+function say(msg,err){note.textContent=msg;note.className=err?'err':'';note.style.display='block';
+  clearTimeout(noteT);noteT=setTimeout(()=>{note.style.display='none'},6000)}
 function renderLog(){
   const evs=window._events||[];
   const kinds=[...new Set(evs.map(e=>{const m=e.match(/\\[([\\w-]+)\\]/);return m?m[1]:''}).filter(Boolean))].sort();
@@ -3180,9 +3240,18 @@ function renderLog(){
   log.innerHTML=evs.filter(e=>!f||e.indexOf('['+f+']')>=0).map(e=>{
     const m=e.match(/\\[([\\w-]+)\\]/);const k=m?m[1]:'';return `<div class="k-${k}">${esc(e)}</div>`}).join('');
 }
-async function post(url,body){
-  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Console-Token':localStorage.getItem('ctok')||''},body:JSON.stringify(body||{})});
-  if(r.status===401){const t=prompt('Console token required:');if(t){localStorage.setItem('ctok',t);return post(url,body)}}
+// Every action says what happened. The button stays disabled while its request runs,
+// so a second click cannot send it twice.
+async function post(url,body,done,btn){
+  if(btn)btn.disabled=true;
+  try{
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Console-Token':localStorage.getItem('ctok')||''},body:JSON.stringify(body||{})});
+    if(r.status===401){const t=prompt('Console token required:');if(t){localStorage.setItem('ctok',t);if(btn)btn.disabled=false;return post(url,body,done,btn)}say('Not done: a console token is needed.',1);return}
+    let j={};try{j=await r.json()}catch(e){}
+    if(!r.ok||j.ok===false)say('Not done: '+(j.error||j.detail||('the server answered '+r.status)),1);
+    else say(j.detail||(typeof done==='function'?done(j):done)||'Done.');
+  }catch(e){say('Not done: the console could not be reached. Check the connection and try again.',1)}
+  finally{if(btn)btn.disabled=false}
   tick();}
 async function loadStats(){
   try{const s=await (await fetch('/api/stats')).json();
@@ -3190,15 +3259,22 @@ async function loadStats(){
       `${s.visitors_total.toLocaleString()} all-time &middot; ${s.agents_alive} agents alive &middot; ${s.agents_ever.toLocaleString()} ever`;
   }catch(e){}}
 loadStats(); setInterval(loadStats,10000);
-function decide(unit_id,decision){post('/api/resume',{unit_id,decision});}
-function adopt(vision){post('/api/vision',{vision});}
-function addAgent(){post('/api/spawn',{resource:addres.value});}
-function setCap(){const v=parseInt(capin.value);if(v)post('/api/cap',{token_cap:v});}
-function applyCap(v){post('/api/cap',{token_cap:v});}
-function devAct(action){post('/api/development',{action});}
-function ingest(){const t=topicin.value.trim();if(!t)return;topicin.value='';
+const DECIDED={approve:'Approved. The fleet goes ahead.',reject:'Rejected. Nothing irreversible happened.',
+  'back-to-work':'Re-tasked. The villager is back at work.',dismiss:'Dismissed.'};
+function decide(unit_id,decision,btn){const before=age.textContent;
+  post('/api/resume',{unit_id,decision},decision==='approve'&&unit_id.startsWith('herald')
+    ?j=>(j.world&&j.world.age!==before?'Approved. The settlement is now in the '+j.world.age+'.'
+       :'Approval received, but the treasury cannot pay yet. The event log says what is short.')
+    :DECIDED[decision],btn);}
+function adopt(vision,btn){post('/api/vision',{vision},'Vision adopted.',btn);}
+function addAgent(){post('/api/spawn',{resource:addres.value},'Villager added.');}
+function setCap(){const v=parseInt(capin.value);if(v)post('/api/cap',{token_cap:v},'Spend cap set to '+v.toLocaleString()+'.');
+  else say('Enter the cap as a whole number of tokens.',1);}
+function applyCap(v,btn){post('/api/cap',{token_cap:v},'Spend cap set to '+v.toLocaleString()+'.',btn);}
+function devAct(action,btn){post('/api/development',{action},action==='adopt'?'Development adopted.':'Development rejected.',btn);}
+function ingest(){const t=topicin.value.trim();if(!t){say('Type a topic to learn about first.',1);return}topicin.value='';
   const fact=d_brain_rule?prompt('No model configured — enter a fact about "'+t+'":'):null;
-  post('/api/ingest',{topic:t,fact:fact||''});}
+  post('/api/ingest',{topic:t,fact:fact||''},'Recorded what was found about '+t+'. Knowledge shows if it was verified.');}
 let d_brain_rule=true;
 tick(); setInterval(tick,1000);
 </script>
@@ -3207,7 +3283,7 @@ tick(); setInterval(tick,1000);
 
 AGENTS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Agent Health — The Governor</title>
+<title>Agent health — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
@@ -3339,7 +3415,7 @@ hallTick(); setInterval(hallTick,5000);
 
 CHATS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Chats — The Governor</title>
+<title>Chats — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
@@ -3406,7 +3482,7 @@ load(); setInterval(load,2000);
 
 RULES_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Rules & Constitution — The Governor</title>
+<title>Rules and constitution — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -3495,7 +3571,7 @@ load();
 
 LOGS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Logs — The Governor</title>
+<title>Logs — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -3580,7 +3656,7 @@ load(); setInterval(load,2000);
 
 SKILLS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Skills & Reasoning — The Governor</title>
+<title>Skills and reasoning — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -3656,7 +3732,7 @@ tick(); setInterval(tick,3000);
 
 LEADERBOARD_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Leaderboard — Phoenix Eval</title>
+<title>Leaderboard — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -3733,7 +3809,7 @@ load(); setInterval(load,5000);
 
 WORK_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Workboard — real work</title>
+<title>Workboard — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -3828,7 +3904,7 @@ load(); setInterval(load,4000);
 
 FLOW_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Decision Flow — The Governor</title>
+<title>Decision flow — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -4031,7 +4107,7 @@ IMPROVE_PAGE = _page(_improve_page.PAGE)
 
 COMMS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Conversations — The Governor</title>
+<title>Conversations — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -4157,7 +4233,7 @@ load(); setInterval(load, 12000);
 
 NETWORK_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Communication Network — The Governor</title>
+<title>Network — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
@@ -4566,7 +4642,7 @@ tick(); setInterval(tick,4000);
 
 MAP_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>World Map — the settlement</title>
+<title>Map — Phoenix</title>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);

@@ -357,7 +357,7 @@ def handle_post(path: str, body: dict) -> tuple:
 
 PAGE = r"""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Software Mechanic — Phoenix</title>
+<title>Mechanic — Phoenix</title>
 <style>
 :root{--bg:#171108;--panel:#1f160c;--line:#3a2a14;--ink:#eadfc8;--dim:#9a8a6a;--sub:#c9b890;
       --gold:#e0b04a;--green:#7cc47a;--bad:#e06a5a;--blue:#7aa9d8}
