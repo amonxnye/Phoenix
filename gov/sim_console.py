@@ -26,6 +26,7 @@ import brain
 import director as D
 import economy
 import lives
+import owner
 import governor as G
 import sim
 import vision as V
@@ -2020,6 +2021,10 @@ def _mechanic_web():
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="application/json", download=None):
         payload = body.encode() if isinstance(body, str) else body
+        if owner.ON and ctype.startswith("text/html") and b"</body>" in payload[-400:]:
+            payload = payload.replace(b"</body>", owner.PAGE_SCRIPT.encode() + b"</body>", 1)
+        elif owner.ON and ctype.startswith("text/html"):
+            payload += owner.PAGE_SCRIPT.encode()
         try:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
@@ -2225,7 +2230,10 @@ class Handler(BaseHTTPRequestHandler):
                                            os.environ.get("SOURCE_COMMIT", ""))[:12],
                 "uptime_s": int(time.time() - _BOOT_TS), "data_dir": anchor._DATA_DIR,
                 "brain": brain.brain_name(), "improve": _imp.enabled(),
-                "isolation": _imp.workspace.sandbox_mode()}))
+                "isolation": _imp.workspace.sandbox_mode(),
+                **({"self_serve": True, "claimed": owner.claimed()} if owner.ON else {})}))
+        if owner.ON and owner.handle_get(self, _page):  # private instance: setup, login, account
+            return
         if self.path in ("/", "/index.html"):
             self._count_view()
             return self._send(200, PAGE, "text/html; charset=utf-8")
@@ -2643,8 +2651,13 @@ class Handler(BaseHTTPRequestHandler):
         # public can talk to the agents but never command the world. Controlled chaos:
         # visitors may try to talk the fleet into breaking its constitution; the
         # refusals are the show, and every message lands in the permanent log.
+        if owner.ON:                                 # private instance: the owner's session is the key
+            if owner.handle_post(self):
+                return
+            if not (owner.authed(self) or self._admin_token_ok()):
+                return self._send(401, json.dumps({"error": "log in first", "needs": "login"}))
         tok = os.environ.get("CONSOLE_TOKEN", "")
-        if tok and self.headers.get("X-Console-Token", "").strip() != tok.strip() and not self._admin_token_ok():
+        if tok and not owner.ON and self.headers.get("X-Console-Token", "").strip() != tok.strip() and not self._admin_token_ok():
             # (the admin token is the stronger key: it opens everything the console token does)
             if self.path == "/api/chat" and os.environ.get("PUBLIC_CHAT", "") == "1":
                 h = self._visitor()
@@ -2679,7 +2692,7 @@ class Handler(BaseHTTPRequestHandler):
             import improve
             body = self._read_json()
             action = self.path.rsplit("/", 1)[1]
-            actor = "console-token" if tok else "console"
+            actor = "owner" if owner.ON else ("console-token" if tok else "console")
             if action == "run":
                 if improve._STATE["running"]:
                     return self._send(409, json.dumps({"status": "busy", "note": improve._STATE["current"]}))
@@ -4850,6 +4863,7 @@ def main(argv):
     except Exception as _e:                       # reclamation must never block boot
         print(f"[reclaim] skipped: {type(_e).__name__}: {str(_e)[:80]}",
               file=sys.stderr, flush=True)
+    owner.boot()                                  # SELF_SERVE=1: saved model key, setup code
     threading.Thread(target=_drive, daemon=True).start()
     threading.Thread(target=_health_sampler, daemon=True).start()
     try:

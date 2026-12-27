@@ -68,10 +68,42 @@ Dockerfile poll it.
 - Attach a Volume at `/data` and set `GOV_DATA_DIR=/data`, or every redeploy erases the
   record — measured, twice.
 
+## Self-serve: a private Phoenix for one customer
+
+Set `SELF_SERVE=1` and the instance becomes private and owner-run. Nobody needs the
+operator's help to start using it.
+
+1. On first boot the instance is unclaimed. Every page sends the visitor to `/setup`,
+   and the API answers 401. The log prints a one-time setup code:
+   `[self-serve] unclaimed — open /setup and enter the setup code: …`.
+   A host that provisions instances can set `SETUP_CODE` instead and send it to the customer.
+2. On `/setup` the holder of the code sets the owner password (12 characters or more).
+   The code then stops working.
+3. Every page and API now needs the owner's session (`/login`). Only `/healthz` stays open,
+   and it adds `self_serve` and `claimed`.
+4. On `/account` the owner pastes their own model endpoint, key and model, and tests it.
+   The key goes to `BRAIN_BASE_URL` / `BRAIN_API_KEY` / `BRAIN_MODEL` in the running process,
+   so model calls and their cost belong to the customer. The same page changes the password
+   and logs out every session.
+
+The record is `owner.json` in `GOV_DATA_DIR` (mode 600): an scrypt password hash, sha256
+hashes of the sessions (14 days), and the model settings. The session cookie is HttpOnly
+and SameSite=Strict, and it is Secure behind a proxy that sends `X-Forwarded-Proto: https`.
+Wrong codes and passwords are limited to 5 per address and 30 per instance in 5 minutes.
+
+Run one instance (one container, one volume) per customer: the world, the budgets and the
+record are per process. On a customer's instance, do not set `BRAIN_API_KEY`,
+`DEEPSEEK_API_KEY` or `GITHUB_TOKEN` from your own account, or the customer spends your
+model budget or pushes to your repository. `CONSOLE_TOKEN` is ignored in this mode;
+`ADMIN_TOKEN` still opens everything and still guards the full reset.
+
+Test: `python gov/verify_owner.py`.
+
 ## Environment variables (all hosts)
 
 | Variable | Purpose |
 |---|---|
+| `SELF_SERVE=1` / `SETUP_CODE` | A private instance the customer claims and runs (see *Self-serve* above) |
 | `SEED=1` | Seed a demo game on boot (or keep `--seed` in the Procfile) |
 | `GOV_DATA_DIR=/data` | Point the SQLite DB at a mounted **Volume** so game state survives redeploys |
 | `BRAIN_API_KEY` | Turns on the brain for EVERY model call (settlement and mechanic) against the platform's own gateway, `https://api.ripaplatform.com/v1`, model `qwen3:30b` |
