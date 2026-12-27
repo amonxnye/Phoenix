@@ -106,7 +106,7 @@ the specification, and every article names its enforcing module.
 | Article | Rule | Code |
 |---|---|---|
 | **I** | The Vision governs. One goal, one score, one oracle. Only the human adopts; a met vision is consumed, never re-won. | `vision.py`, `sim_console.py` |
-| **II** | Agents are born by quorum, promoted on merit, retired *before* the overshooting spend. No immortals, no zombies, never reaped to empty. | `economy.py`, `sim_console.py` |
+| **II** | Agents are born by quorum, promoted on merit, and live on: a spent budget is renewed on the same identity, and only a human retires an agent. | `economy.py`, `lives.py` |
 | **III** | Limits are read before acting. The cap has one writer; a blocked action escalates **once**, naming the value, then mutes until it changes. | `governor.py`, `sim_console._breaker` |
 | **IV** | Irreversible actions stop at the gate. The wait is priced, re-routed if unanswered, and bounded by timeout. Reversible work never pauses. | `sim.py` interrupt, `sim_console.py` |
 | **V** | Remove the capability, don't police it. Workers run with no credentials, no network — and cannot edit the tests that judge them. | `workspace.py` |
@@ -114,6 +114,9 @@ the specification, and every article names its enforcing module.
 | **VII** | Nothing runs unseen. Every decision carries its why, inputs, authorizer, and measured outcome, traceable both ways. | `anchor.py` (decisions, `caused_by`) |
 | **VIII** | Runaway powers go to a Board with **disjoint evidence per seat** and a duty to escalate what it blocks. The Governor is scored on vision points per compute — zero movement caps at 3/10. | `board.py`, `sim_console._governor_report` |
 | **IX** | Inaction is an action, and it is gated too. Ten dead turns or a frozen score is a stall that names its binding constraint and escalates. | `sim_console.py` liveness |
+| **X** | The rules are versioned. Every decision records which model took it and which charter bound it. | `anchor.charter_text`, `anchor.reason_add` |
+| **XI** | The world improves itself, first with knowledge, then with code — and every improvement stops at the gate. | `improve.py`, `ideas.py`, `research.py` |
+| **XII** | The world grows toward utopia on its own ideas: civic works designed for its weakest quality, priced by the world. | `utopia.py`, `sim.utopia_state` |
 
 ### Amending it
 
@@ -133,10 +136,11 @@ git clone https://github.com/amonxnye/Phoenix.git
 cd Phoenix
 pip install -r requirements.txt
 
-# the acceptance suites (CI runs all four on every push)
+# the acceptance suites — 596 checks in all (CI is not running; run them by hand)
 python3 gov/verify.py          # 16 — runtime, gate, governor, durability
-python3 gov/verify_sim.py      # 151 — economy, upkeep, permanence, lineage, governance, evidence, retrieval, comms, substrate, archive, views, legibility, the map, the land, 3D
-python3 gov/verify_work.py     # 23 — real-work oracle, sandbox guards, worker loop
+python3 gov/verify_sim.py      # 338 — economy, upkeep, permanence, lineage, governance, evidence, retrieval, comms, substrate, archive, views, legibility, the map, the land, 3D
+python3 gov/verify_work.py     # 26 — real-work oracle, sandbox guards, worker loop
+python3 mechanic/verify_mechanic.py  # 216 — the Software Mechanic
 python3 gov/console_smoke.py   # headless console API smoke
 
 # the live console
@@ -280,6 +284,9 @@ not try to make agents smarter. It tries to make an organization of them account
    roadmap.
 
 ## The documents
+
+**Where it stands:** [`docs/STATUS.md`](docs/STATUS.md) · [`docs/SRS.md`](docs/SRS.md) ·
+[`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md)
 
 [`CONSTITUTION.md`](CONSTITUTION.md) · [`SRS-Project-Phoenix-v2.md`](SRS-Project-Phoenix-v2.md) ·
 [`EVAL.md`](EVAL.md) · [`REALWORK.md`](REALWORK.md) · [`LINEAGE.md`](LINEAGE.md) ·

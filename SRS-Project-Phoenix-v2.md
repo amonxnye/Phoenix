@@ -1,5 +1,7 @@
 # SRS — Project Phoenix v2
 
+> **Superseded (2026-12-27)** by [`docs/SRS.md`](docs/SRS.md), which specifies the platform as built. This file is kept as the record of the v1 → v2 decisions.
+
 **Status:** draft v0.1 · consolidated from `GOVERNOR.md` and `PROJECT-RECORD.md`
 **Author:** Amonte · Claude
 **Supersedes:** the v1 "Autonomous Revenue-Seeking Swarm" SRS
