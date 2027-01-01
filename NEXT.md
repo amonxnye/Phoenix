@@ -1,6 +1,6 @@
 # Next — the trunk
 
-**Where it stands:** the settlement runs live under the full constitution (nine
+**Where it stands:** the settlement runs live under the full constitution (twelve
 articles, all enforced), the real-work loop ships oracle-verified code, the eval
 harness and leaderboard exist, and the launch kit (README, thread, article, MIT
 license) is written. Six harness branches carry designs for other domains.
