@@ -25,7 +25,8 @@
     <div class="vbar"><i id="vfill"></i></div>
   </div>
   <div class="stats" id="stats"></div>
-  <button class="hbtn" id="legendBtn">What am I looking at?</button>
+  <button class="hbtn needs" id="needsBtn" aria-live="polite">Needs you</button>
+  <button class="hbtn" id="legendBtn"><span class="long">What am I looking at?</span><span class="short" aria-hidden="true">Help</span></button>
   <button class="hbtn" id="recapBtn">Recap</button>
   <a class="classic" id="viewSwitch" href="/v2?view=office">Office view</a>
   <a class="classic" href="/">Classic console</a>
@@ -37,7 +38,7 @@
   <button id="panelToggle" aria-expanded="true">Activity</button>
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="feed" aria-selected="true">Talk</button>
-    <button role="tab" data-tab="decisions">Decisions</button>
+    <button role="tab" data-tab="decisions">Decisions<span id="decCount"></span></button>
     <button role="tab" data-tab="memory">Memory</button>
   </div>
   <div class="tabbody" id="tab-feed"></div>

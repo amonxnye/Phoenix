@@ -27,6 +27,11 @@ a{color:var(--gold)}
 .classic{font-size:12px;white-space:nowrap}
 .hbtn{background:none;border:1px solid var(--line);border-radius:4px;padding:3px 8px;font-size:12px;white-space:nowrap}
 .hbtn:hover,.hbtn:focus-visible{border-color:var(--gold);outline:none}
+.hbtn .short{display:none}
+/* the one place that says what waits for you; gold only while something does */
+.hbtn.needs{color:var(--dim)}
+.hbtn.needs.on{color:#1d150d;background:var(--gold);border-color:var(--gold);font-weight:600}
+#decCount{color:var(--gold);margin-left:4px}
 /* the narrator: what just happened, in one plain sentence */
 #narrator{position:fixed;left:16px;right:376px;bottom:56px;display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:3}
 .nline{background:rgba(18,14,10,.82);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:14px;max-width:760px;text-align:center}
@@ -113,6 +118,10 @@ body.nothoughts .lbl .t{display:none}
   #top{gap:10px;padding:6px 10px}
   .stats{display:none}
   .hbtn#recapBtn,.classic:last-child{display:none}
+  .vision{min-width:0}
+  .brand b{display:none}
+  .hbtn .long{display:none} .hbtn .short{display:inline}
+  .classic{font-size:11px}
   #narrator{left:8px;right:8px;bottom:calc(42% + 50px)}
   .nline:nth-child(n+2){display:none}
   .nline{font-size:12px}

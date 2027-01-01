@@ -236,11 +236,15 @@ function sync(d) {
   if (first) { const last = d.feed.slice(-1)[0]; if (last) tell({ type: 'msg', data: last }); }
   else if (!replaying) { events.sort((a, b) => a.ts - b.ts); queue.push(...events); if (queue.length > 30) queue = queue.slice(-30); }
   renderPanel(d);
-  if (cardFor && cardFor.type !== 'gate') openCard(cardFor);
+  const gk = d.gate.map((g) => g.unit_id).join();
+  if (cardFor && (cardFor.type !== 'gate' || gk !== gateKey)) openCard(cardFor);
+  gateKey = gk;
   updateReplayRange();
+  if (first) try { if (!localStorage.getItem('v2seen')) { localStorage.setItem('v2seen', '1'); openCard({ type: 'legend' }); } } catch (e) {}   // first visit: say what this is, once
   first = false;
 }
-let queue = [], qTimer = 0;
+let queue = [], qTimer = 0, gateKey = '';
+async function poll1() { try { const r = await fetch('/api/v2/office', { cache: 'no-store' }); if (r.ok) { D = await r.json(); sync(D); } } catch (e) {} }
 export function play(ev) { tell(ev); view.play(ev); }
 function drain(dt) {
   qTimer -= dt; if (qTimer > 0 || !queue.length) return;
@@ -257,8 +261,15 @@ function colorOf(id) {
 }
 const whoName = (id) => (id === 'chief' ? 'Chief Governor' : id === 'you' ? 'You' : id === 'board' ? 'Board' : id === 'all' ? 'everyone' : id);
 let TITLE = "";
+let lastGate = -1;
 function renderPanel(d) {
   if (TITLE) document.title = (d.gate.length ? `(${d.gate.length}) ` : "") + TITLE;   // waiting decisions show in the tab
+  // The top bar always says whether anything waits for you, and one press opens it.
+  const n = d.gate.length, nb = $('needsBtn');
+  nb.textContent = n ? `Needs you · ${n}` : 'Nothing needs you'; nb.classList.toggle('on', n > 0);
+  $('decCount').textContent = n ? ` · ${n}` : '';
+  if (lastGate >= 0 && n > lastGate) toast(n - lastGate > 1 ? `${n - lastGate} new decisions wait for you` : 'A new decision waits for you. Press “Needs you” to read it.');
+  lastGate = n;
   const feed = $('tab-feed'); feed.replaceChildren();
   const L = d.language;
   if (L && (L.lexicon || []).length) {
@@ -284,9 +295,9 @@ function renderPanel(d) {
   const dec = $('tab-decisions'); dec.replaceChildren();
   if (d.gate.length || d.proposals.development || d.proposals.cap) {
     dec.appendChild(el('h3', '', 'Waiting for you'));
-    for (const g of d.gate) dec.appendChild(gateItem(g));
+    for (const g of d.gate) dec.appendChild(gateItem(g, 'tab'));
     if (d.proposals.development || d.proposals.cap) { const it = el('div', 'item'), a = el('a', '', 'Board proposals are open on the classic home page'); a.href = '/'; it.appendChild(a); dec.appendChild(it); }
-  }
+  } else dec.appendChild(el('div', 'empty', 'Nothing waits for you. Drafts that pass their checks appear here for you to read and send.'));
   dec.appendChild(el('h3', '', 'Recent decisions'));
   for (const x of d.decisions.slice(0, 40)) {
     const it = el('div', 'item'), w = el('div', 'who');
@@ -329,10 +340,13 @@ export function gateButtons(uid) {
       }
       const j = await r.json().catch(() => ({}));
       // A 200 with ok:false is a refusal, not a success: say what the engine said.
-      if (r.ok && j.ok !== false) out.textContent = decision === 'approve' ? 'Approved. The view updates in a moment.' : 'Sent back. The view updates in a moment.';
-      else out.textContent = `Not done: ${j.error || 'the engine refused (' + r.status + ')'}.`;
+      if (r.ok && j.ok !== false) {
+        out.textContent = decision === 'approve' ? (brief ? 'Approved. The delivery is recorded and the writer is paid.' : 'Approved.') : (brief ? 'Sent back for another draft.' : 'Rejected.');
+        toast(out.textContent);                        // the item leaves the list, so say it where it stays
+        setTimeout(poll1, 300);                        // show the new state now, not at the next poll
+      } else { out.textContent = `Not done: ${j.error || 'the engine refused (' + r.status + ')'}.`; toast(out.textContent); }
     } catch (e) {
-      out.textContent = 'Not done: the server did not answer. Try again in a moment.';
+      out.textContent = 'Not done: the server did not answer. Try again in a moment.'; toast(out.textContent);
     } finally {
       delete btns.dataset.busy; for (const b of btns.querySelectorAll('button')) b.disabled = false;
     }
@@ -410,8 +424,13 @@ export function openCard(pick) {
   else if (t === 'recap') recapCard(body);
 }
 // One item at the gate. A draft shows its full text and its checklist, so you read it before it goes out.
-function gateItem(g) {
-  const box = el('div', 'item');
+// The same item is kept between polls, so a press in flight and its result are not wiped.
+const gateCache = new Map();
+function gateItem(g, where = 'card') {
+  const key = where + '|' + g.unit_id + '|' + g.action;
+  if (gateCache.has(key)) return gateCache.get(key);
+  if (gateCache.size > 60) gateCache.clear();
+  const box = el('div', 'item'); gateCache.set(key, box);
   box.appendChild(el('div', 'txt', g.action));
   if (g.draft) {
     box.appendChild(el('div', 'note', `Written by ${g.writer}, reviewed by ${g.reviewer}`));
@@ -439,7 +458,8 @@ function legendCard(body) {
     const it = el('div', 'item'), w = el('div', 'who'), dot = el('span', 'dot'); dot.style.background = css(hex);
     w.append(dot, el('b', '', name)); it.append(w, el('div', 'txt', meaning)); body.appendChild(it);
   }
-  body.appendChild(el('div', 'note', 'Click anything in the scene to see what it is and why it is doing that.'));
+  body.appendChild(el('div', 'note', 'Click anything in the scene to see what it is and why it is doing that. Anything that waits for your decision is under “Needs you” in the top bar.'));
+  const rb = el('button', 'btn', 'Show the recap'); rb.addEventListener('click', () => openCard({ type: 'recap' })); body.appendChild(rb);
 }
 // Recap — the three questions a human needs answered
 function recapCard(body) {
@@ -469,6 +489,7 @@ function recapCard(body) {
     : `The old settlement world (“${D.settlement.vision}”) still runs underneath. Its activity is hidden here` + (D.settlement.gate ? `, and ${D.settlement.gate} of its decisions wait on the classic console.` : '.')));
 }
 $('legendBtn').addEventListener('click', () => openCard({ type: 'legend' }));
+$('needsBtn').addEventListener('click', () => openCard({ type: 'gate' }));
 $('recapBtn').addEventListener('click', () => openCard({ type: 'recap' }));
 
 // picking
