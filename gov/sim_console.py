@@ -1083,6 +1083,52 @@ def _workshop() -> list:
         return []
 
 
+def _agency():
+    """The content-agency world (gov/agency.py), or None when AGENCY=0 or it fails to load."""
+    try:
+        import agency
+        return agency if agency.enabled() else None
+    except Exception:                             # noqa: BLE001
+        return None
+
+
+def _agency_view() -> dict | None:
+    ag = _agency()
+    if not ag:
+        return None
+    try:
+        return {"stats": ag.stats(), "ready": ag.ready()}
+    except Exception:                             # noqa: BLE001
+        return None
+
+
+def _agency_turn() -> None:
+    """One step of client work for the live fleet. A failure is logged, never fatal."""
+    ag = _agency()
+    if not ag:
+        return
+    try:
+        ag.tick(_S["turn"], list(_S["villagers"]))
+    except Exception as e:                        # noqa: BLE001
+        anchor.record(_S["turn"], "error", f"agency turn failed: {e}"[:300])
+
+
+def _jobs() -> list:
+    """The client jobs for /v2: agency briefs, or workspace tasks when the agency is off."""
+    ag = _agency()
+    if ag:
+        try:
+            return ag.briefs()
+        except Exception:                         # noqa: BLE001
+            return []
+    try:
+        import workspace as WS
+        WS.init()
+        return WS.tasks()
+    except Exception:                             # noqa: BLE001
+        return []
+
+
 def _lingo(rows: list) -> list:
     """Add the agents' own wire language to message rows (gov/lingo.py), when it exists."""
     try:
@@ -1778,6 +1824,8 @@ def _drive():
                         _run_retrospective("periodic")
                 with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.4):
                     _fleet_speaks()
+                with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
+                    _agency_turn()                # Phoenix 2.0: the content agency's client work
                 if not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
                         _internal_voices()
@@ -2387,7 +2435,8 @@ class Handler(BaseHTTPRequestHandler):
                 _lingo(anchor.msg_thread("all", 20)), anchor.comm_recent(80)),
                 decisions=anchor.reasons_top(40), lessons=anchor.skills_top(12),
                 lessons_count=anchor.skills_count(), careers=anchor.careers(40),
-                tiers=economy.TIERS, workshop=_workshop(), language=_lingo_summary())))
+                tiers=economy.TIERS, workshop=_workshop(), language=_lingo_summary(),
+                jobs=_jobs(), agency=_agency_view())))
         if self.path == "/api/workdata":
             import workspace as WS
             WS.init()
@@ -2745,6 +2794,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(improve.reject(int(body.get("id") or 0),
                                                                  str(body.get("reason") or ""), actor)))
             return self._send(404, json.dumps({"error": "no such improve action"}))
+        if self.path == "/api/v2/brief":                # the agency's gate: send a draft to its client
+            body = self._read_json()
+            ag = _agency()
+            try:
+                bid = int(body.get("id", 0))
+            except (TypeError, ValueError):
+                bid = 0
+            if not ag or not bid or body.get("decision") not in ("approve", "reject"):
+                return self._send(400, json.dumps({"error": "id and decision (approve or reject) required"}))
+            return self._send(200, json.dumps(ag.decide(bid, body["decision"], _S["turn"])))
         if self.path == "/api/resume":
             body = self._read_json()
             uid, decision = body.get("unit_id"), body.get("decision")

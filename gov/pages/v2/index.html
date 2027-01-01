@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Office — Phoenix 2.0</title>
+<title>Phoenix 2.0</title>
 <meta name="description" content="Phoenix 2.0: a live 3D office where you watch a governed team of AI agents think, talk, remember and decide.">
 <meta property="og:title" content="Phoenix 2.0 — the agent office">
 <meta property="og:description" content="Watch a governed team of AI agents think, talk, remember and decide, live.">
@@ -25,18 +25,13 @@
     <div class="vbar"><i id="vfill"></i></div>
   </div>
   <div class="stats" id="stats"></div>
+  <button class="hbtn" id="legendBtn">What am I looking at?</button>
+  <button class="hbtn" id="recapBtn">Recap</button>
+  <a class="classic" id="viewSwitch" href="/v2?view=office">Office view</a>
   <a class="classic" href="/">Classic console</a>
 </header>
 
-<nav id="zones" aria-label="Go to a room">
-  <button data-zone="all">Whole office</button>
-  <button data-zone="floor">Work floor</button>
-  <button data-zone="board">Boardroom</button>
-  <button data-zone="chief">Governor</button>
-  <button data-zone="library">Memory</button>
-  <button data-zone="workshop">Workshop</button>
-  <button data-zone="gate">Your desk</button>
-</nav>
+<nav id="zones" aria-label="Go to a place"></nav>
 
 <aside id="panel">
   <button id="panelToggle" aria-expanded="true">Activity</button>
@@ -62,9 +57,10 @@
   <label class="chk"><input type="checkbox" id="thoughtsChk" checked><span> Show reasons</span></label>
 </footer>
 
+<div id="narrator" aria-live="polite"></div>
 <div id="toasts" aria-live="polite"></div>
 <div id="fatal" hidden></div>
 
-<script type="module" src="/pages/v2/office.js"></script>
+<script type="module" src="/pages/v2/main.js"></script>
 </body>
 </html>

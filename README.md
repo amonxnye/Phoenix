@@ -184,6 +184,24 @@ The engine is vendored in `gov/pages/vendor/three-r188/` (no CDN); JavaScript un
 `gov/pages/` is served gzipped. `?q=low` forces the light mode used on small or slow
 devices. Test: `python3 gov/verify_v2.py`.
 
+**Two views.** `/v2` opens the **Atrium**: the goal is a glowing core, each agent is an orb
+that orbits closer as it adds value, its current reason floats above it, talk is light
+between orbs, the memory tree grows a branch per lesson, the Board is three pillars, and
+you stand on a balcony where decisions wait. `/v2?view=office` is the office above. Both
+share `gov/pages/v2/ui.js`: a narrator that says each event in one plain sentence, a
+legend ("What am I looking at?") and a recap (what moved the goal, what is stuck, what needs you).
+
+**The agency world** (`gov/agency.py`, on unless `AGENCY=0`). The agents run a content
+and marketing agency. Invented clients send briefs for emails, social posts and landing
+pages. The lightest-loaded agent writes the draft, a higher-ranked colleague reviews it
+against a fixed checklist (length, required words, no clichés, reading grade 8 or lower,
+plus per-kind rules such as one question and no links in an email), and failed drafts go
+back with the reasons. A draft that passes waits for you with its full text and checks;
+**Approve and send** records the delivery and pays the writer (`POST /api/v2/brief`).
+Nothing is sent outside Phoenix. While four drafts wait for you, no new briefs are taken.
+The older settlement world still runs underneath; the 2.0 screens hide its food, wood and
+gold activity.
+
 ### The console
 
 | Page | What you govern there |

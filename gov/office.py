@@ -9,6 +9,8 @@ Pure functions, so verify_v2.py can test them without a running world.
 """
 from __future__ import annotations
 
+import re
+
 BOARD = ("Prudence", "Growth", "Ledger")
 ARROW = " → "
 
@@ -65,13 +67,18 @@ def careers_by_agent(careers: list, live: set, per_agent: int = 25) -> dict:
 
 def payload(snap: dict, items: list, decisions: list | None = None, lessons: list | None = None,
             lessons_count: int = 0, careers: list | None = None, tiers: list | None = None,
-            workshop: list | None = None, language: dict | None = None) -> dict:
+            workshop: list | None = None, language: dict | None = None,
+            jobs: list | None = None, agency: dict | None = None) -> dict:
     """The office payload, cut down from the full /api/state snapshot.
 
     decisions = anchor.reasons_top (what was decided, why, from which inputs);
     lessons = anchor.skills_top (the shared memory); careers = anchor.careers;
     workshop = apps the agents build in their sandbox (gov/studio.py, empty until it lands);
-    language = lingo.summary(), the agents' own lexicon (None until gov/lingo.py lands)."""
+    language = lingo.summary(), the agents' own lexicon (None until gov/lingo.py lands);
+    jobs = agency.briefs() (or workspace.tasks() before the agency runs): the client jobs;
+    agency = {"stats": agency.stats(), "ready": agency.ready()} when the agency world runs.
+    Then the goal is the agency's, its drafts wait at the gate, and the old settlement's
+    chatter (gathering food, wood, gold; ages) is left out of this view."""
     units = {u["unit_id"]: u for u in snap.get("units", [])}
     gate = [{"unit_id": uid, "action": u["pending"].get("action", "")}
             for uid, u in units.items()
@@ -81,11 +88,20 @@ def payload(snap: dict, items: list, decisions: list | None = None, lessons: lis
               for a in snap.get("agents", [])]
     v = snap.get("vision", {})
     sysd = snap.get("system", {})
+    settlement = None
+    if agency:
+        st = agency["stats"]
+        settlement = {"vision": v.get("name", ""), "gate": len(gate)}
+        v = {"name": st["goal"], "progress": st["progress"]}
+        gate = list(agency["ready"])
+        items = [i for i in items if not settlement_noise(i.get("body", ""))]
+        decisions = [d for d in (decisions or []) if not settlement_noise(d.get("decision", "") + " " + d.get("why", ""))]
     return {
         "turn": snap.get("turn", 0),
         "brain": snap.get("brain", ""),
         "vision": {"name": v.get("name", ""), "progress": v.get("progress", 0),
-                   "goal_met": bool(snap.get("goal_met"))},
+                   "goal_met": bool(snap.get("goal_met")) and not agency},
+        "settlement": settlement,
         "world": {k: snap.get("world", {}).get(k) for k in ("food", "wood", "gold", "age")},
         "spend": {"spent": snap.get("spent", 0), "cap": snap.get("cap", 0)},
         "agents": agents,
@@ -105,4 +121,28 @@ def payload(snap: dict, items: list, decisions: list | None = None, lessons: lis
         "tiers": [{"name": t["name"], "promote_at": t["promote_at"]} for t in (tiers or [])],
         "workshop": (workshop or [])[:12],
         "language": language,
+        "jobs": job_board(jobs or []),
     }
+
+
+_NOISE = re.compile(r"\b(food|wood|gold|gather\w*|herald|Stone Age|Tool Age|Bronze Age|Castle Age|"
+                    r"Iron Age|age-up|lumber|mill|mining|wheelbarrow|granary|settlement)\b", re.I)
+
+
+def settlement_noise(text: str) -> bool:
+    """True for a line about the old settlement world (resources, ages, gathering)."""
+    return bool(_NOISE.search(text or ""))
+
+
+JOB_STATUS = {"open": "open", "assigned": "in progress", "done": "accepted"}   # workspace tasks
+
+
+def job_board(tasks: list) -> dict:
+    """Client jobs for the service view. A job is accepted only when its test passes."""
+    items = [t if "title" in t and "agent" in t else
+             {"id": t["id"], "title": t.get("title") or t.get("test", ""),
+              "status": JOB_STATUS.get(t.get("status"), t.get("status", "")),
+              "agent": t.get("solved_by") or t.get("assigned_to") or ""} for t in tasks]
+    done = sum(1 for i in items if i["status"] == "accepted")
+    return {"items": items[-30:], "accepted": done, "total": len(items),
+            "open": sum(1 for i in items if i["status"] == "open")}

@@ -90,11 +90,90 @@ check("proposals", p["proposals"] == {"development": False, "cap": True})
 check("workshop and language pass through", p["workshop"] == [{"id": 1}] and p["language"] is None)
 check("payload is JSON", bool(json.dumps(p)))
 
+print("office.py — the agency view")
+snap2 = dict(snap, units=snap["units"])
+items2 = office.feed([{"sender": "vil-01 → vil-02", "body": "vil-02, shift to food — food is short", "ts": 1.0},
+                      {"sender": "vil-01 → vil-02", "body": "vil-02, review my draft of brief 3 (email for X): 40 words", "ts": 2.0},
+                      {"sender": "Chief Governor", "body": "Directive: press toward 'Prosper into the Tool Age'", "ts": 3.0}], [], [], [])
+ready = [{"unit_id": "brief-3", "brief_id": 3, "action": "Send it", "draft": "Subject: Hi", "checks": [], "writer": "vil-01", "reviewer": "vil-02"}]
+p2 = office.payload(snap2, items2, decisions=[{"id": 1, "decision": "vil-01 → gather food", "why": "short"},
+                                             {"id": 2, "decision": "vil-01 → write brief 3", "why": "lightest load"}],
+                    jobs=[{"id": 3, "title": "Email: x", "status": "in review", "agent": "vil-01"}],
+                    agency={"stats": {"goal": "Deliver 10 client briefs that pass the checklist", "progress": 30}, "ready": ready})
+check("agency goal replaces the settlement's", p2["vision"]["name"].startswith("Deliver 10") and p2["vision"]["progress"] == 30)
+check("settlement is reported, not lost", p2["settlement"] == {"vision": "V", "gate": 1})
+check("drafts wait at the gate instead of the herald", [g["unit_id"] for g in p2["gate"]] == ["brief-3"])
+check("settlement chatter is left out", [i["body"][:10] for i in p2["feed"]] == ["vil-02, re"])
+check("settlement decisions are left out", [d["id"] for d in p2["decisions"]] == [2])
+check("agency briefs pass through the job board", p2["jobs"]["items"][0]["status"] == "in review")
+check("no agency: settlement view unchanged", p["settlement"] is None and p["vision"]["name"] == "V")
+check("noise filter keeps agency words", not office.settlement_noise("vil-02, fix brief 4: length: 70 words") and
+      office.settlement_noise("gather gold") and not office.settlement_noise("the goal"))
+
+print("agency.py — the content agency world")
+_adir = tempfile.mkdtemp(prefix="phx-agency-")
+os.environ["GOV_DATA_DIR"] = _adir
+os.environ["AGENCY_BRAIN"] = "0"
+import anchor  # noqa: E402
+import economy  # noqa: E402
+import agency  # noqa: E402
+anchor.init()
+economy.init()
+for a in ("vil-01", "vil-02", "vil-03"):
+    economy.enlist(a)
+b = {"id": 99, "kind": "email", "must": '["offer"]', "min_words": 10, "max_words": 30, "client": "Harbor Lane Bakery", "topic": "offer", "audience": "families"}
+good = "Subject: Spring offer\n\nHi there. Our spring offer starts today at the bakery. Come by with the kids and try a fresh loaf. Could we save you a spot?"
+res = {c["name"]: c["ok"] for c in agency.check(b, good)}
+check("a good email passes every check", agency.passed(agency.check(b, good)), str(res))
+check("missing word fails", not {c["name"]: c["ok"] for c in agency.check(b, good.replace("offer", "deal"))}["required words"])
+check("cliché fails", not {c["name"]: c["ok"] for c in agency.check(b, good.replace("Hi there.", "I hope this finds you well."))}["no clichés"])
+check("two questions fail", not {c["name"]: c["ok"] for c in agency.check(b, good + " Ready?")}["one question"])
+check("a link fails", not {c["name"]: c["ok"] for c in agency.check(b, good + " www.x.com")}["no links"])
+check("too long fails", not {c["name"]: c["ok"] for c in agency.check(b, good + " word" * 30)}["length"])
+check("hard words fail the reading check", agency.grade("Notwithstanding organisational considerations, comprehensive documentation facilitates institutional accountability.") > 8)
+agents = ["vil-01", "vil-02", "vil-03"]
+for t in range(1, 40):
+    agency.tick(t, agents)
+st = agency.stats()
+bl = agency.briefs()
+check("briefs arrive from clients", st["total"] >= 3, str(st))
+check("drafts reach the gate", len(agency.ready()) >= 1)
+check("nothing is delivered without the human", st["delivered"] == 0)
+check("back-pressure: at most MAX_WAITING drafts wait", len(agency.ready()) <= agency.MAX_WAITING)
+check("every brief has a writer and a reviewer once drafted", all(x["agent"] for x in bl if x["status"] != "open"))
+check("writer and reviewer differ", all(x["agent"] != x["reviewer"] for x in bl if x["reviewer"]))
+msgs = anchor.msg_thread("internal", 200)
+check("handoffs are addressed messages", any("review my draft of brief" in m["body"] and " → " in m["sender"] for m in msgs))
+check("reviews are marked as acted on", any(r["followed"] for r in anchor.comm_recent(200)))
+check("assignments are decisions with reasons", any(d["decision"].endswith(f"write brief {bl[0]['id']}") and d["why"] for d in anchor.reasons_top(200)))
+r0 = agency.ready()[0]
+before = {x["agent"]: x["contribution"] for x in economy.roster()}
+out = agency.decide(r0["brief_id"], "approve", 40)
+after = {x["agent"]: x["contribution"] for x in economy.roster()}
+check("approval delivers", out["ok"] and agency.stats()["delivered"] == 1)
+check("the writer is paid on delivery", after.get(r0["writer"], 0) > before.get(r0["writer"], 0), f"{before} {after}")
+check("a delivered brief cannot be delivered twice", not agency.decide(r0["brief_id"], "approve")["ok"])
+r1 = agency.ready()[0] if agency.ready() else None
+if r1:
+    check("asking for another draft sends it back", agency.decide(r1["brief_id"], "reject")["status"] == "drafting")
+check("an unknown decision is refused", not agency.decide(1, "maybe")["ok"])
+for t in range(41, 140):                      # a longer run, with the human approving as drafts arrive
+    agency.tick(t, agents)
+    for r in agency.ready():
+        agency.decide(r["brief_id"], "approve", t)
+bl = agency.briefs()
+msgs = anchor.msg_thread("internal", 500)
+check("work keeps flowing once the human approves", agency.stats()["delivered"] >= 8, str(agency.stats()))
+check("some first drafts were sent back and fixed", any(x["revisions"] > 0 and x["status"] == "accepted" for x in bl) and
+      any("fix brief" in m["body"] for m in msgs))
+check("every delivered brief passed its checklist", all(x["checks_passed"] == x["checks_total"] > 0 for x in bl if x["status"] == "accepted"), str([(x["id"], x.get("checks_passed"), x.get("checks_total")) for x in bl]))
+
 print("the live console — /v2")
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
 data = tempfile.mkdtemp(prefix="phx-v2-")
+os.environ.pop("GOV_DATA_DIR", None)
 env = {**os.environ, "GOV_DATA_DIR": data, "PORT": str(port), "IMPROVE": "0"}
 for k in ("BRAIN_API_KEY", "DEEPSEEK_API_KEY", "CONSOLE_TOKEN", "GITHUB_TOKEN"):
     env.pop(k, None)
@@ -118,8 +197,8 @@ try:
             time.sleep(0.5)
     time.sleep(7)                                   # let a couple of turns run
     st, h, body = get("/v2")
-    check("/v2 serves the office", st == 200 and b"/pages/v2/office.js" in body and b"three.webgpu.js" in body)
-    check("/v2 has a page title", "<title>Office — Phoenix 2.0</title>".encode() in body)
+    check("/v2 serves the page", st == 200 and b"three.webgpu.js" in body)
+    check("/v2 has a page title", "<title>Phoenix 2.0</title>".encode() in body and b"/pages/v2/main.js" in body)
     st, h, body = get("/api/v2/office")
     d = json.loads(body)
     want = {"turn", "vision", "world", "spend", "agents", "board", "gate", "feed", "decisions", "memory",
@@ -135,6 +214,9 @@ try:
     for f_ in ("three.webgpu.js", "three.nodes.js", "three.tsl.js", "addons/controls/OrbitControls.js"):
         st, h, body = get("/pages/vendor/three-r188/" + f_)
         check(f"vendored {f_}", st == 200 and len(body) > 1000)
+    for f_ in ("main.js", "ui.js", "office.js", "atrium.js"):
+        st, h, body = get("/pages/v2/" + f_)
+        check(f"view module {f_}", st == 200 and len(body) > 100)
     st, h, body = get("/pages/v2/office.css")
     check("stylesheet", st == 200 and h.get("Content-Type", "").startswith("text/css"))
     st, h, body = get("/")
