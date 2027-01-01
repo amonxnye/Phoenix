@@ -27,6 +27,7 @@ import director as D
 import economy
 import lives
 import governor as G
+import office
 import sim
 import vision as V
 
@@ -1070,6 +1071,35 @@ def _fleet_speaks():
             seen.add(f"ow:{u.unit_id}")
 
 
+def _workshop() -> list:
+    """Apps the agents build in their sandbox (gov/studio.py), for the /v2 office.
+    Imported lazily: before the studio exists the workshop is simply empty."""
+    try:
+        import studio
+        if hasattr(studio, "init_once"):
+            studio.init_once()
+        return studio.workshop(12)
+    except Exception:                             # noqa: BLE001 — no studio yet, or it failed
+        return []
+
+
+def _lingo(rows: list) -> list:
+    """Add the agents' own wire language to message rows (gov/lingo.py), when it exists."""
+    try:
+        import lingo
+        return lingo.decorate(rows)
+    except Exception:                             # noqa: BLE001 — no lingo yet: plain English only
+        return rows
+
+
+def _lingo_summary() -> dict | None:
+    try:
+        import lingo
+        return lingo.summary()
+    except Exception:                             # noqa: BLE001
+        return None
+
+
 def _chats_snapshot() -> dict:
     parts = _participants()
     return {
@@ -2018,11 +2048,13 @@ def _mechanic_web():
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="application/json", download=None):
+    def _send(self, code, body, ctype="application/json", download=None, headers=None):
         payload = body.encode() if isinstance(body, str) else body
         try:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             if download:                          # serve as a file download
                 self.send_header("Content-Disposition", f'attachment; filename="{download}"')
             self.send_header("Content-Length", str(len(payload)))
@@ -2055,6 +2087,15 @@ class Handler(BaseHTTPRequestHandler):
         if b"<!--NAV-->" in body:                 # the 3D worlds wear the same navigation
             body = body.replace(b"<!--NAV-->", ("<style>" + NAV_CSS + ".gnav{position:fixed;top:0;left:0;right:0;"
                                                 "z-index:30;background:rgba(18,13,8,.88)}</style>" + NAV).encode())
+        elif (full.endswith(".js") and len(body) > 4096
+              and "gzip" in self.headers.get("Accept-Encoding", "")):
+            # The vendored engines are megabytes of text; gzip cuts them ~5x for phones
+            # on slow links. Compressed once, then kept with the file.
+            gz = self._PAGE_CACHE.get(full + ".gz")
+            if gz is None or os.environ.get("PHOENIX_DEV"):
+                import gzip
+                gz = self._PAGE_CACHE[full + ".gz"] = gzip.compress(body, 6)
+            return self._send(200, gz, ctype, headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
         return self._send(200, body, ctype)
 
     def _read_json(self) -> dict:
@@ -2336,6 +2377,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_page_file("babylon.html")
         if _route.startswith("/pages/"):
             return self._serve_page_file(_route[len("/pages/"):])
+        if _route in ("/v2", "/v2/"):              # Phoenix 2.0 — the office
+            self._count_view()
+            return self._serve_page_file("v2/index.html")
+        if _route == "/api/v2/office":
+            self._visitor()
+            return self._send(200, json.dumps(office.payload(_snapshot(), office.feed(
+                _lingo(anchor.msg_thread("internal", 80)), _lingo(anchor.msg_thread("chief", 20)),
+                _lingo(anchor.msg_thread("all", 20)), anchor.comm_recent(80)),
+                decisions=anchor.reasons_top(40), lessons=anchor.skills_top(12),
+                lessons_count=anchor.skills_count(), careers=anchor.careers(40),
+                tiers=economy.TIERS, workshop=_workshop(), language=_lingo_summary())))
         if self.path == "/api/workdata":
             import workspace as WS
             WS.init()

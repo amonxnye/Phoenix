@@ -160,6 +160,30 @@ instrumented seam (`gov/brain.py`) that logs real tokens, latency, and errors:
 Deploying: [`DEPLOY.md`](DEPLOY.md) — a `Procfile` is included; the console reads
 `$PORT` and binds `0.0.0.0`.
 
+### Phoenix 2.0 — the office (`/v2`)
+
+`/v2` is the next version of the console, running beside the classic one. It is a live
+3D office (Three.js r188, `WebGPURenderer`, which falls back to WebGL 2 by itself) where
+every real agent has a desk, the Board meets in a glass room, the Chief Governor has a
+corner office, and irreversible actions wait at **your desk**. Nothing in it is scripted:
+one endpoint, `GET /api/v2/office` (`gov/office.py`), turns the engine's own records into
+what you see.
+
+| You see | From the engine |
+|---|---|
+| Desk size, badge and a "next rank" bar; a gold burst on promotion | roster tier, contribution, `economy.TIERS`, careers |
+| Books on the memory shelves; a gold arc to an agent when a decision used stored memory | `anchor.skills_top`, decisions' `derived_from` |
+| A one-line reason above each agent; the full reason, inputs and authoriser on click | `anchor.reasons_top` (the stated why, not hidden model reasoning) |
+| An agent walking to a colleague's desk with a speech bubble; a green pulse when the tip was acted on | the `internal` message thread, `anchor.comm_recent` `followed` |
+| Live ballots in the boardroom; the table glows with the result | Board vote messages |
+| A red beacon and Approve / Reject at your desk | pending irreversible units → `POST /api/resume` |
+| Apps on the workshop benches; the agents' own wire language in bubbles | `gov/studio.py`, `gov/lingo.py` (optional; read if present) |
+| Replay of recorded events from a chosen point | the same records, played back in order |
+
+The engine is vendored in `gov/pages/vendor/three-r188/` (no CDN); JavaScript under
+`gov/pages/` is served gzipped. `?q=low` forces the light mode used on small or slow
+devices. Test: `python3 gov/verify_v2.py`.
+
 ### The console
 
 | Page | What you govern there |

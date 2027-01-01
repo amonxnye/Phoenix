@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Office — Phoenix 2.0</title>
+<meta name="description" content="Phoenix 2.0: a live 3D office where you watch a governed team of AI agents think, talk, remember and decide.">
+<meta property="og:title" content="Phoenix 2.0 — the agent office">
+<meta property="og:description" content="Watch a governed team of AI agents think, talk, remember and decide, live.">
+<link rel="stylesheet" href="/pages/v2/office.css">
+<script type="importmap">{"imports":{
+  "three":"/pages/vendor/three-r188/three.webgpu.js",
+  "three/webgpu":"/pages/vendor/three-r188/three.webgpu.js",
+  "three/tsl":"/pages/vendor/three-r188/three.tsl.js",
+  "three/addons/":"/pages/vendor/three-r188/addons/"}}</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels" aria-hidden="true"></div>
+
+<header id="top">
+  <div class="brand"><span class="mark"></span>Phoenix <b>2.0</b></div>
+  <div class="vision">
+    <div class="vname" id="vname">Loading the office…</div>
+    <div class="vbar"><i id="vfill"></i></div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <a class="classic" href="/">Classic console</a>
+</header>
+
+<nav id="zones" aria-label="Go to a room">
+  <button data-zone="all">Whole office</button>
+  <button data-zone="floor">Work floor</button>
+  <button data-zone="board">Boardroom</button>
+  <button data-zone="chief">Governor</button>
+  <button data-zone="library">Memory</button>
+  <button data-zone="workshop">Workshop</button>
+  <button data-zone="gate">Your desk</button>
+</nav>
+
+<aside id="panel">
+  <button id="panelToggle" aria-expanded="true">Activity</button>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="feed" aria-selected="true">Talk</button>
+    <button role="tab" data-tab="decisions">Decisions</button>
+    <button role="tab" data-tab="memory">Memory</button>
+  </div>
+  <div class="tabbody" id="tab-feed"></div>
+  <div class="tabbody" id="tab-decisions" hidden></div>
+  <div class="tabbody" id="tab-memory" hidden></div>
+</aside>
+
+<section id="card" hidden>
+  <button class="x" id="cardClose" aria-label="Close">×</button>
+  <div id="cardBody"></div>
+</section>
+
+<footer id="replay">
+  <button id="replayBtn">Replay</button>
+  <input id="replayRange" type="range" min="0" max="100" value="100" aria-label="Replay from">
+  <span id="replayLbl">Live</span>
+  <label class="chk"><input type="checkbox" id="thoughtsChk" checked><span> Show reasons</span></label>
+</footer>
+
+<div id="toasts" aria-live="polite"></div>
+<div id="fatal" hidden></div>
+
+<script type="module" src="/pages/v2/office.js"></script>
+</body>
+</html>
