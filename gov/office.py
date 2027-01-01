@@ -110,7 +110,7 @@ def payload(snap: dict, items: list, decisions: list | None = None, lessons: lis
         "gate": gate,
         "proposals": {"development": bool(snap.get("dev_proposal")),
                       "cap": bool(snap.get("cap_proposal"))},
-        "stall": sysd.get("stall"),
+        "stall": sysd.get("stall") or ((agency or {}).get("stats") or {}).get("paused"),
         "feed": items[-80:],
         "decisions": [{k: d.get(k) for k in ("id", "turn", "actor", "decision", "why", "derived_from",
                                              "authorized_by", "outcome", "ts")}

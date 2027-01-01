@@ -231,6 +231,25 @@ def _template(brief: dict, revision: int) -> str:
             f"No long forms. No waiting. Just pick a time that works for you. Our team will be ready to help you when you come in.{pad}\n\nBook now.")
 
 
+_PREAMBLE = re.compile(r"^(sure|here(?:'s| is| are)|certainly|okay|ok)\b[^\n]*:\s*$", re.I)
+
+
+def clean(text: str) -> str:
+    """Strip what a chat model wraps around a draft: think blocks, code fences, a
+    "Here is…" line, markdown bold and headings, and quotes around the whole text."""
+    t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I)
+    t = re.sub(r"^```[a-z]*\s*$", "", t, flags=re.M)
+    lines = [ln for ln in t.strip().splitlines()]
+    while lines and (_PREAMBLE.match(lines[0].strip()) or not lines[0].strip()):
+        lines.pop(0)
+    t = "\n".join(lines)
+    t = re.sub(r"\*\*|__", "", t)                                # bold
+    t = re.sub(r"^\s*#{1,6}\s*", "", t, flags=re.M)              # headings
+    t = re.sub(r"^\s*(?:subject line|subject)\s*:\s*", "Subject: ", t, count=1, flags=re.I)
+    t = t.strip().strip('"“”').strip()
+    return t
+
+
 def _model_draft(brief: dict, note: str) -> str | None:
     if os.environ.get("AGENCY_BRAIN", "1") == "0":
         return None
@@ -238,17 +257,22 @@ def _model_draft(brief: dict, note: str) -> str | None:
         import brain
         if not brain.available():
             return None
-        must = ", ".join(json.loads(brief["must"]))
-        rules = {"email": "Start with 'Subject:' and 1 to 4 words. Ask exactly one question. No links.",
-                 "post": "At most 280 characters.",
-                 "landing": "First line is a headline of at most 10 words. End with a call to action such as 'Book now'."}[brief["kind"]]
-        prompt = (f"Write a {brief['kind']} for {brief['client']} about {brief['topic']} for {brief['audience']}. "
-                  f"Between {brief['min_words']} and {brief['max_words']} words. Must include: {must}. "
-                  f"{rules} Plain words, short sentences, no clichés. "
-                  + (f"Fix these problems from review: {note}. " if note else "")
-                  + "Reply with the text only.")
-        out = brain._chat([{"role": "user", "content": prompt}], 400, 0.7, "agency-draft")
-        return (out or "").strip() or None
+        must = ", ".join(f'"{m}"' for m in json.loads(brief["must"]))
+        lo, hi = brief["min_words"], brief["max_words"]
+        target = (lo + hi) // 2
+        rules = {"email": ("Line 1 is exactly 'Subject: ' plus 1 to 4 words. Then the body. "
+                           f"The body (not the subject) has {lo} to {hi} words; aim for {target}. "
+                           "The body has exactly one question mark. No links."),
+                 "post": f"{lo} to {hi} words (aim for {target}) and at most 280 characters in total.",
+                 "landing": (f"Line 1 is a headline of 3 to 10 words. Then {lo} to {hi} words in total (aim for {target}). "
+                             "End with a call to action such as 'Book now'.")}[brief["kind"]]
+        prompt = (f"Write a {brief['kind']} for {brief['client']} about {brief['topic']}, for {brief['audience']}.\n"
+                  f"Rules, all required: {rules} Use each of these words exactly as written: {must}. "
+                  "Short sentences and everyday words (a 10-year-old can read it). No clichés, no hashtags, no emoji.\n"
+                  + (f"Your last draft failed review on: {note}. Fix every one of these.\n" if note else "")
+                  + "Reply with the finished text only: no title, no notes, no markdown, no quotes.")
+        out = brain._chat([{"role": "user", "content": prompt}], 400, 0.4, "agency-draft")
+        return clean(out) or None
     except Exception:                           # noqa: BLE001 — the template is the fallback
         return None
 
@@ -315,7 +339,10 @@ def stats() -> dict:
             "open": sum(1 for b in rows if b["status"] not in ("delivered", "rejected")),
             "total": len(rows), "credits": sum(b["credits"] for b in rows if b["status"] == "delivered"),
             "goal": f"Deliver {target} client briefs that pass the checklist",
-            "progress": round(100 * delivered / target)}
+            "progress": round(100 * delivered / target),
+            "waiting": (waiting := sum(1 for b in rows if b["status"] == "ready")),
+            "paused": (f"New client briefs are paused: {waiting} drafts wait for your approval."
+                       if waiting >= MAX_WAITING else None)}
 
 
 # ── one turn of agency work ──────────────────────────────────────────────────
@@ -363,7 +390,13 @@ def tick(turn: int, agents: list[str]) -> dict:
             if writer not in agents:                              # the writer retired: hand it on
                 _set(bid, status="open", writer="")
                 continue
-            text = _model_draft(b, b["note"]) or (_template(b, b["revisions"]) if not b["note"] else _revise(b))
+            text = _model_draft(b, b["note"])
+            if text and b["revisions"] + 1 >= MAX_REVISIONS and not passed(check(b, text)):
+                # Last chance before the brief goes back to the client: the writer checks
+                # its own model draft and, if it still misses, uses the house template.
+                anchor.career_add(writer, turn, "draft", f"brief {bid}: model draft failed its own check; used the house template")
+                text = None
+            text = text or (_template(b, b["revisions"]) if not b["note"] else _revise(b))
             others = [a for a in agents if a != writer]
             reviewer = b["reviewer"] if b["reviewer"] in others else (
                 max(others, key=lambda a: (tiers.get(a, 0), -load.get(a, 0), _h(a, bid) % 97)) if others else writer)

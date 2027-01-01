@@ -169,6 +169,38 @@ check("some first drafts were sent back and fixed", any(x["revisions"] > 0 and x
 check("sent-back drafts become shared lessons", any(k["lesson"].startswith("Before review, check a") for k in anchor.skills_top(50)))
 check("every delivered brief passed its checklist", all(x["checks_passed"] == x["checks_total"] > 0 for x in bl if x["status"] == "accepted"), str([(x["id"], x.get("checks_passed"), x.get("checks_total")) for x in bl]))
 
+print("agency.py — with a real (chatty) model")
+check("clean() strips a preamble, bold and quotes", agency.clean('Sure! Here is your email:\n\n"**Subject:** Spring offer\n\nHi."') == "Subject: Spring offer\n\nHi.",
+      repr(agency.clean('Sure! Here is your email:\n\n"**Subject:** Spring offer\n\nHi."')))
+check("clean() drops think blocks and fences", agency.clean("<think>plan</think>```\nHello there.\n```") == "Hello there.")
+import types  # noqa: E402
+_calls = []
+def _bad_chat(msgs, *a, **k):                 # a model that never meets the word range
+    _calls.append(msgs[0]["content"])
+    return "Here is the draft:\n**Subject:** A very long subject line for this\n\nToo short?"
+sys.modules["brain"] = types.SimpleNamespace(available=lambda: True, _chat=_bad_chat)
+os.environ["AGENCY_BRAIN"] = "1"
+for r in agency.ready():                      # clear the gate so new briefs arrive
+    agency.decide(r["brief_id"], "approve", 140)
+before = {x["id"] for x in agency.briefs(500)}
+for t in range(141, 200):
+    agency.tick(t, agents)
+    for r in agency.ready():
+        agency.decide(r["brief_id"], "approve", t)
+new_b = [x for x in agency.briefs(500) if x["id"] not in before]
+check("the model was asked, with the failed checks fed back", any("failed review on" in c for c in _calls) and len(_calls) > 3)
+check("a bad model cannot sink a brief: the writer's last draft falls back to the template",
+      new_b and all(x["status"] != "rejected" for x in new_b), str([(x["id"], x["status"], x["revisions"]) for x in new_b]))
+del sys.modules["brain"]
+os.environ["AGENCY_BRAIN"] = "0"
+for t in range(200, 240):                     # nobody approves: the agency pauses and says so
+    agency.tick(t, agents)
+st = agency.stats()
+check("with drafts piling up, new briefs pause and the reason is stated",
+      st["waiting"] >= agency.MAX_WAITING and st["paused"] and "wait for your approval" in st["paused"], str(st))
+p3 = office.payload(snap, [], agency={"stats": st, "ready": agency.ready()})
+check("the pause shows as the stall in 2.0", p3["stall"] == st["paused"])
+
 print("the live console — /v2")
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
