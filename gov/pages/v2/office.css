@@ -160,3 +160,9 @@ body.no3d #stage{overflow:auto;right:360px;top:48px;bottom:44px}
 .dim{color:var(--dim);font-size:12px}
 @media (max-width:760px){body.no3d #stage{right:0;bottom:calc(42% + 44px)}}
 body.no3d #narrator{display:none}
+/* phone: the goal gets its own line under the top bar instead of shrinking to one letter */
+@media (max-width:820px){
+  .vision{position:fixed;top:var(--topH,48px);left:0;right:0;max-width:none;padding:4px 10px 6px;background:var(--glass);border-bottom:1px solid var(--line);z-index:4}
+  .vision .vname{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #zones{top:calc(var(--topH,48px) + 36px)}
+}
