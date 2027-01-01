@@ -25,7 +25,7 @@ export function createOffice() {
   box(0.3, 1.2, FD, 0x2b221a, -FW / 2, 0.6, 0); box(0.3, 1.2, FD, 0x2b221a, FW / 2, 0.6, 0);
   const glass = new THREE.MeshStandardMaterial({ color: 0x9cc7d6, transparent: true, opacity: 0.16, roughness: 0.1, depthWrite: false });
   for (const sx of [-1, 1]) { box(12.6, 2.4, 0.08, glass, sx * 15.2, 1.2, -5.3); box(0.08, 2.4, 10.4, glass, sx * 8.9, 1.2, -10.5); box(12.6, 0.08, 0.12, 0x4a3a2a, sx * 15.2, 2.4, -5.3); }
-  floorLabel('BOARDROOM', -15, -6.3, 7); floorLabel('GOVERNOR', 15, -6.3, 7); floorLabel('MEMORY', -15.5, 4.6, 5);
+  floorLabel('BOARDROOM', -15, -6.3, 7); floorLabel('GOVERNOR', 15, -6.3, 7); floorLabel('MEMORY', -17.5, 5.4, 6);
   floorLabel('WORKSHOP', 17.5, 8.4, 6); floorLabel('YOUR DESK · THE GATE', 0, 14.6, 9); floorLabel('CLIENT DESK', -17.5, 14.2, 6);
 
   // the goal wall
