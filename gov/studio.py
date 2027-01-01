@@ -69,9 +69,13 @@ BUILD_CREDIT = 60                                # ...and per app another agent 
 SHELF_SHOWN = 8                                  # apps an agent sees when offered the studio
 
 # What the agents' world is, in one sentence, told to an agent offered the studio. The
-# world that runs the agents sets it (Phoenix 2.0 is a service business, not the old
-# food/wood/gold settlement); STUDIO_CONTEXT overrides it. Empty says nothing.
-CONTEXT = os.environ.get("STUDIO_CONTEXT", "").strip()
+# world that runs the agents may set it (Phoenix 2.0 is a content and marketing agency,
+# not the old settlement); STUDIO_CONTEXT overrides the default.
+CONTEXT = os.environ.get("STUDIO_CONTEXT", "").strip() or (
+    "Phoenix is a content and marketing agency: clients send briefs (posts, emails, landing "
+    "pages) and agents draft, review and deliver them. Apps that help that work, such as "
+    "marketing calculators, copy tools or landing-page widgets, are welcome, but the choice "
+    "is yours.")
 CHAT = None                                      # replaceable: (messages, max_tokens, purpose) -> str
 
 
