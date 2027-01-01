@@ -137,6 +137,7 @@ pip install -r requirements.txt
 python3 gov/verify.py          # 16 — runtime, gate, governor, durability
 python3 gov/verify_sim.py      # 151 — economy, upkeep, permanence, lineage, governance, evidence, retrieval, comms, substrate, archive, views, legibility, the map, the land, 3D
 python3 gov/verify_work.py     # 23 — real-work oracle, sandbox guards, worker loop
+python3 gov/verify_studio.py   # 36 — agent app studio: checks, bounded repair, sandboxed serving
 python3 gov/console_smoke.py   # headless console API smoke
 
 # the live console
@@ -170,6 +171,7 @@ Deploying: [`DEPLOY.md`](DEPLOY.md) — a `Procfile` is included; the console re
 | `/babylon` | **Night watch (Babylon.js)** — the settlement after dark: glowing windows, torchlight, fireflies and chimney smoke, moonlit water, a slow cinematic orbit until you take the controls. Same live data, different engine, same vendored-offline rule |
 | `/agents` | System health (stalls, burn, value per 1k compute), per-agent vitals & token math, gated Terminate, and the **Hall of Records** — every agent ever, permanently, with downloadable careers & health telemetry |
 | `/work` | **Real work**: the test suite as a progress bar, tasks derived from failing tests, a button that sends a live agent to fix the code — oracle-scored, auto-reverting |
+| `/apps` | **Studio**: web apps the agents chose to build. An agent with spare compute is offered the studio now and then and may decline. Fixed checks gate each app (no network code, no outside loads, size, script syntax); a finished app runs in a CSP sandbox with no network and no access to the console. Limits: `STUDIO_DAILY_MAX` (8), `STUDIO_EVERY_TURNS` (100), one offer per agent per 6 h, 40 live apps; `STUDIO=0` turns it off |
 | `/chats` | Talk to any agent, the board, or the Chief Governor; watch votes narrated with live evidence (runway, momentum, affordability) |
 | `/flow` | **How decisions get made and whether they finish.** Authority shares over one denominator (every decision has exactly one), measured-vs-open, decisions per turn, effect lag in turns, per-actor accountability, and the Board's ledger kept on its *own* denominator — votes are not decisions |
 | `/network` | **Who talks to whom, and who is actually heard.** The ring is ordered by influence; offices sit at the centre. Line width is messages, brightness is tips the listener *acted on* — the moment that pays both agents. Plus addressed-vs-broadcast totals and messages per hour. A transcript proves a message was sent; this proves one was heard |
