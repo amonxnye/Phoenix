@@ -4473,7 +4473,7 @@ const ago=t=>{const s=Math.max(0,Date.now()/1000-t);
   return s<60?Math.round(s)+'s':s<3600?Math.round(s/60)+'m':s<86400?Math.round(s/3600)+'h':Math.round(s/86400)+'d'};
 const CLS={'unanswered':'o-unanswered','failed':'o-failed','answered':'o-answered',
            'acted on':'o-acted','one-way':'o-oneway'};
-let ALL=[], FILTER='all';
+let ALL=[], FILTER='all', CEIL=0;
 
 function turns(c){
   return (c.turns||[]).map(m=>`<div class=turn>
@@ -4488,9 +4488,9 @@ function draw(){
   rows.innerHTML=shown.map(c=>`<details data-conv="${esc(c.conv)}">
     <summary>
       <span class="tag ${CLS[c.outcome]||''}">${esc(c.outcome)}</span>
-      <span class=who>${esc((c.who||[]).join(' &rarr; ').replace(/&amp;rarr;/g,'&rarr;'))}</span>
+      <span class=who>${(c.who||[]).map(esc).join(' &rarr; ')}</span>
       <span class=snip>${esc(c.opener)}</span>
-      <span class="hop${c.hops>=Math.ceil(c.ceiling*0.75)?' deep':''}">${c.msgs} msg &middot; ${c.hops}/${c.ceiling} hops</span>
+      <span class="hop${c.hops>=Math.ceil((c.ceiling||CEIL)*0.75)?' deep':''}">${c.msgs} msg &middot; ${c.hops}/${c.ceiling||CEIL} hops</span>
       <span class=when>${ago(c.last)} ago</span>
     </summary><div class=body></div></details>`).join('');
   rows.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',async()=>{
@@ -4506,6 +4506,7 @@ async function load(){
   document.getElementById('meta').textContent=
     'turn '+d.turn+' \u00b7 '+(d.enabled?'envelope active':'envelope unavailable \u2014 transcript only');
   const s=d.stats||{};
+  CEIL=s.ceiling||0;
   document.getElementById('ceil').textContent='hop ceiling '+(s.ceiling||0);
   document.getElementById('kpi').innerHTML=
     [['exchanges',s.convs,''],['unanswered requests',s.unanswered,s.unanswered?'o-unanswered':''],

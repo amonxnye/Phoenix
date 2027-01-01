@@ -570,6 +570,7 @@ function zoneView(key) {
 }
 function fitView() {
   const w = innerWidth, h = innerHeight, panel = $('panel').getBoundingClientRect();
+  document.documentElement.style.setProperty('--topH', $('top').offsetHeight + 'px');
   camera.aspect = w / h;
   if (w > 820) camera.setViewOffset(w + panel.width, h, panel.width, 0, w, h);
   else { const ph = h - panel.top; camera.setViewOffset(w, h + ph, 0, ph, w, h); }
@@ -612,7 +613,27 @@ export function project(p, y, elx) {
   tmp.copy(p).setY(p.y + y).project(camera);
   if (tmp.z > 1 || tmp.x < -1.2 || tmp.x > 1.2 || tmp.y < -1.2 || tmp.y > 1.2) { elx.style.display = 'none'; return false; }
   elx.style.display = '';
-  elx.style.transform = `translate(${(tmp.x * 0.5 + 0.5) * innerWidth}px, ${(-tmp.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`; return true;
+  elx._sx = (tmp.x * 0.5 + 0.5) * innerWidth; elx._sy = (-tmp.y * 0.5 + 0.5) * innerHeight; elx._d = tmp.z;
+  elx.style.transform = `translate(${elx._sx}px, ${elx._sy}px) translate(-50%, -100%)`; return true;
+}
+// Labels that would overlap on screen are stacked instead: the selected one and the
+// nearest keep their place, and each other label moves up just above the one it hits.
+function declutter() {
+  const vis = labels.filter((L) => L.el.style.display !== 'none' && L.el._sx != null)
+    .sort((a, b) => ((cardFor && cardFor.id === b.id) - (cardFor && cardFor.id === a.id)) || a.el._d - b.el._d);
+  const placed = [], top = $('zones').getBoundingClientRect().bottom;   // nothing hides under the top bar
+  for (const L of vis) {
+    const w = L.el.offsetWidth, h = L.el.offsetHeight, x0 = L.el._sx - w / 2, x1 = L.el._sx + w / 2;
+    let y = L.el._sy;
+    for (let k = 0; k < 4; k++) {
+      const hit = placed.find((r) => x0 < r[2] && x1 > r[0] && y - h < r[3] && y > r[1]);
+      if (!hit) break;
+      y = hit[1] - 2;
+    }
+    if (y - h < top) { L.el.style.display = 'none'; continue; }
+    placed.push([x0, y - h, x1, y]);
+    if (y !== L.el._sy) L.el.style.transform = `translate(${L.el._sx}px, ${y}px) translate(-50%, -100%)`;
+  }
 }
 function frame() {
   timer.update(); const dt = Math.min(timer.getDelta(), 0.05), now = performance.now();
@@ -628,6 +649,7 @@ function frame() {
     const p = L.getPos(); if (!p) { L.el.style.display = 'none'; continue; }
     if (project(p, L.lift, L.el)) L.el.lastChild.style.display = camera.position.distanceTo(p) < 26 || (cardFor && cardFor.id === L.id) ? '' : 'none';
   }
+  declutter();
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i], p = b.getPos();
     if (now > b.until || !p) { b.el.style.opacity = 0; if (now > b.until + 450 || !p) { b.el.remove(); bubbles.splice(i, 1); continue; } }
