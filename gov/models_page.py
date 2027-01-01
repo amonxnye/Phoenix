@@ -165,8 +165,8 @@ PAGE = """<!doctype html><html lang=en><meta charset=utf-8>
 <title>Model Review — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px}
@@ -180,16 +180,16 @@ main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .note{padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 .empty{padding:16px;color:var(--dim)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);align-items:center}
-.ghost{background:#241a0f;border:1px solid var(--line);color:var(--dim);border-radius:5px;padding:2px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
+.ghost{background:#f0f0ef;border:1px solid var(--line);color:var(--dim);border-radius:5px;padding:2px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
 .ghost:hover,.ghost.on{border-color:var(--gold);color:var(--gold)}
 table{width:100%;border-collapse:collapse;font-size:12px}
 th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th{color:var(--dim);font-weight:400;font-size:10px;}
 td:first-child,th:first-child{text-align:left}
 .wrap{overflow-x:auto}
-.bad{color:#f87171}.good{color:#22c55e}.warn{color:#fbbf24}
+.bad{color:#b51717}.good{color:#18a04a}.warn{color:#b88400}
 .err{padding:8px 16px;border-bottom:1px solid var(--line);font-size:11px}
-.err b{color:#f87171}.err span{color:var(--dim)}
+.err b{color:#b51717}.err span{color:var(--dim)}
 .two{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;padding:12px 16px;margin:0;font-size:12px}
 dt{color:var(--dim)}dd{margin:0}

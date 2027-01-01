@@ -2211,7 +2211,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._PAGE_CACHE[full]
         if b"<!--NAV-->" in body:                 # the 3D worlds wear the same navigation
             body = body.replace(b"<!--NAV-->", ("<style>" + NAV_CSS + ".gnav{position:fixed;top:0;left:0;right:0;"
-                                                "z-index:30;background:rgba(18,13,8,.88)}</style>" + NAV).encode())
+                                                "z-index:30;background:rgba(255,255,255,0.88)}</style>" + NAV).encode())
         elif (full.endswith(".js") and len(body) > 4096
               and "gzip" in self.headers.get("Accept-Encoding", "")):
             # The vendored engines are megabytes of text; gzip cuts them ~5x for phones
@@ -3116,32 +3116,38 @@ class Handler(BaseHTTPRequestHandler):
 # workboard is the code world, in green rather than amber — declares only its
 # DIFFERENCE, so divergence is visible in one line instead of hidden inside a copy.
 PALETTE = {
-    "bg": "#120d08",
-    "panel": "#1c150d",
-    "line": "#3a2c18",
-    "ink": "#f0e6d2",
-    "dim": "#b09a72",
-    "food": "#e05a5a",
-    "wood": "#b5793a",
-    "gold": "#e0b23a",
-    "wait": "#f59e0b",
-    "idle": "#ef4444",
-    "done": "#22c55e",
-    "run": "#3b82f6",
-    "ok": "#22c55e",
-    "warn": "#f59e0b",
-    "bad": "#e08a6a",
-    "mine": "#14240c",
-    "blue": "#8ab4ff",
-    "green": "#a8e086",
-    "red": "#f8837b",
-    "alert": "#fca5a5",
-    "sub": "#96805c",
-    "gather": "#c9b98f",
-    "cold": "#87704f",
-    "open": "#567f3f"
+    "bg": "#f5f5f7",
+    "panel": "#ffffff",
+    "line": "#e5e5ea",
+    "ink": "#1d1d1f",
+    "dim": "#6e6e73",
+    "food": "#d70015",
+    "wood": "#a05a00",
+    "gold": "#b25000",
+    "wait": "#b25000",
+    "idle": "#d70015",
+    "done": "#1f7a35",
+    "run": "#0066cc",
+    "ok": "#1f7a35",
+    "warn": "#b25000",
+    "bad": "#c4281c",
+    "mine": "#e8f6ec",
+    "blue": "#0066cc",
+    "green": "#1f7a35",
+    "red": "#d70015",
+    "alert": "#d70015",
+    "sub": "#6e6e73",
+    "gather": "#7a6400",
+    "purple": "#8944ab",
+    "teal": "#0e7490",
+    "pink": "#d30f45",
+    "indigo": "#3634a3",
+    "cold": "#86868b",
+    "open": "#2e9a4a"
 }
-_TOKENS = ":root{" + ";".join(f"--{k}:{v}" for k, v in PALETTE.items()) + "}"
+_TOKENS = (":root{" + ";".join(f"--{k}:{v}" for k, v in PALETTE.items())
+           + ';--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Inter,system-ui,sans-serif'
+           + ';--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace}')
 # The same values reach hand-drawn SVG, which cannot read CSS custom properties from
 # an attribute — so JS gets the palette as an object rather than another set of hex
 # literals nobody would remember to update.
@@ -3165,33 +3171,57 @@ NAV_GROUPS = (
      ("/research", "Research"), ("/admin", "Admin")),
 )
 NAV = ('<nav class=gnav aria-label="Phoenix"><a class=brand href="/">Phoenix</a><i></i>'
-       + "<i></i>".join("".join(f'<a href="{h}">{t}</a>' for h, t in g) for g in NAV_GROUPS)
+       + "<i></i>".join("".join(f'<a data-g={n} href="{h}">{t}</a>' for h, t in g) for n, g in enumerate(NAV_GROUPS, 1))
        + "</nav><script>(function(){var p=location.pathname.replace(/\\/$/,'')||'/';"
        "document.querySelectorAll('.gnav a').forEach(function(a){"
        "if(a.getAttribute('href')===p)a.setAttribute('aria-current','page')})})()</script>")
 _ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
          "stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E{}%3C/svg%3E")
 NAV_CSS = (
-    ".gnav{display:flex;align-items:center;gap:0;height:44px;padding:0 20px;background:var(--bg,#120d08);"
-    "border-bottom:1px solid var(--line,#3a2c18);overflow-x:auto;scrollbar-width:none;"
-    "font:12px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}"
+    # A light, frosted bar. Each group of pages has its own colour, so the world, the
+    # team, the rules and the machinery read apart at a glance.
+    ".gnav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:2px;height:52px;padding:0 24px;"
+    "background:rgba(255,255,255,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);"
+    "border-bottom:1px solid rgba(0,0,0,.08);overflow-x:auto;scrollbar-width:none;"
+    "font:500 13px/16px var(--sans,-apple-system,BlinkMacSystemFont,system-ui,sans-serif)}"
     ".gnav::-webkit-scrollbar{display:none}"
-    ".gnav a{flex:none;color:var(--dim,#b09a72);text-decoration:none;padding:4px 4px;border-radius:4px;"
-    "transition:color .15s ease,background-color .15s ease}"
-    ".gnav a:hover{color:var(--ink,#f0e6d2);background:rgba(240,230,210,.05)}"
-    ".gnav a[aria-current=page]{color:var(--ink,#f0e6d2);background:rgba(240,230,210,.08)}"
-    ".gnav .brand{color:var(--ink,#f0e6d2);font-weight:500;margin-right:12px;padding-left:0}"
-    ".gnav .brand:hover,.gnav .brand[aria-current]{background:none}"
-    ".gnav i{flex:none;width:1px;height:16px;background:var(--line,#3a2c18);margin:0 4px}"
-    ":focus-visible{outline:2px solid var(--gold,#e0b23a);outline-offset:2px}"
+    ".gnav a{--c:var(--blue,#0066cc);flex:none;color:var(--dim,#6e6e73);text-decoration:none;padding:6px 10px;border-radius:16px;"
+    "font-weight:400;transition:color .15s ease,background-color .15s ease}"
+    ".gnav a[data-g='1']{--c:var(--green,#1f7a35)}.gnav a[data-g='2']{--c:var(--blue,#0066cc)}"
+    ".gnav a[data-g='3']{--c:var(--gold,#b25000)}.gnav a[data-g='4']{--c:var(--purple,#8944ab)}"
+    ".gnav a:hover{color:var(--c)}"
+    ".gnav a[aria-current=page]{color:#fff;background:var(--c)}"
+    ".gnav .brand{display:flex;align-items:center;gap:8px;color:var(--ink,#1d1d1f);font-weight:600;font-size:15px;margin-right:12px;padding-left:0}"
+    ".gnav .brand:before{content:'';width:18px;height:18px;border-radius:6px;"
+    "background:conic-gradient(from 200deg,#ff9f0a,#ff375f,#bf5af2,#0a84ff,#30d158,#ff9f0a)}"
+    ".gnav .brand:hover,.gnav .brand[aria-current]{background:none;color:var(--ink,#1d1d1f)}"
+    ".gnav i{flex:none;width:1px;height:16px;background:rgba(0,0,0,.1);margin:0 8px}"
+    ":focus-visible{outline:3px solid rgba(0,113,227,.5);outline-offset:2px}"
 )
 _SHARED_CSS = NAV_CSS + (
-    "body>header{background:var(--bg);border-bottom:1px solid var(--line)}"
-    "body>header h1{font-size:15px;font-weight:500}"
-    "b,strong{font-weight:500}"
-    ".kpi{background:none;gap:0}.kpi>div{box-shadow:inset -1px -1px 0 var(--line)}"
-    ".gatemark{display:inline-block;color:var(--gold);border:1px solid currentColor;border-radius:4px;"
-    "padding:0 4px;margin-right:8px;font-size:10px;line-height:14px;vertical-align:1px}"
+    # The light layer every console page wears on top of its own rules: white cards on
+    # a soft grey ground, the system font, pill buttons, quiet hairlines.
+    "body{font-family:var(--sans);-webkit-font-smoothing:antialiased;background:var(--bg);color:var(--ink)}"
+    "body>header{background:var(--bg);border-bottom:0;padding-top:32px;padding-bottom:16px}"
+    "body>header h1{font-size:28px;line-height:34px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}"
+    "b,strong{font-weight:600}"
+    "pre,code,kbd,.num,td.num,th.num,.mono{font-family:var(--mono)}"
+    ".card,.panel,section.card{background:var(--panel);border:0;border-radius:18px;"
+    "box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05)}"
+    ".card h2{font-size:17px;line-height:22px;font-weight:600;color:var(--ink);letter-spacing:-.01em;border-bottom-color:var(--line)}"
+    "th{color:var(--dim);font-weight:500}td,th{border-bottom-color:var(--line)}"
+    "button{font-family:var(--sans);font-weight:500;border-radius:980px;border:0;background:#e8e8ed;color:var(--ink);"
+    "transition:background-color .15s ease,transform .1s ease}"
+    "button:hover{background:#dcdce1}button:active{transform:scale(.97)}"
+    "button.ok,button.go,button.primary{background:var(--blue);color:#fff}"
+    "button.ok:hover,button.go:hover,button.primary:hover{background:#0058b0}"
+    "button.no,button.stop{background:#fdecec;color:var(--red)}button.no:hover,button.stop:hover{background:#fbdcdc}"
+    "input,select,textarea{font-family:var(--sans);background:#fff;color:var(--ink);border:1px solid #d2d2d7;border-radius:10px}"
+    "input:focus,select:focus,textarea:focus{border-color:var(--blue);outline:none;box-shadow:0 0 0 4px rgba(0,113,227,.15)}"
+    "a{color:var(--blue)}"
+    ".kpi{background:none;gap:12px}.kpi>div{background:var(--panel);border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.04)}"
+".gatemark{display:inline-block;color:var(--gold);border:1px solid currentColor;border-radius:4px;"
+    "padding:0 6px;margin-right:8px;font-size:11px;line-height:16px;vertical-align:1px}"
     ".gate td:first-child{box-shadow:inset 2px 0 0 var(--gold)}"
     ".ic{display:inline-block;width:14px;height:14px;margin-right:4px;vertical-align:-2px;background:currentColor;"
     "-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}"
@@ -3218,17 +3248,17 @@ PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
-font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+font:14px/1.5 var(--sans)}
 header{padding:16px 24px;border-bottom:1px solid var(--line);background:var(--bg)}
 .top{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
 h1{font-size:15px;margin:0;white-space:nowrap}
 .vision{flex:1;min-width:280px}
 .vname{color:var(--gold);font-size:12px}
-.pbar{height:16px;background:#0e0a05;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:4px}
+.pbar{height:16px;background:#f7f7f6;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:4px}
 .pfill{height:100%;background:var(--gold);color:var(--bg);font-size:11px;line-height:14px;padding-right:4px;transition:width .4s ease;text-align:right}
 .vmeta{display:flex;gap:16px;font-size:12px;color:var(--dim);flex-wrap:wrap}
 .ops{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--dim)}
-.ops select,.ops input{background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
+.ops select,.ops input{background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
 .navlink{color:var(--dim)}
 .age{font-size:12px;color:var(--dim);white-space:nowrap}
 .res{display:flex;gap:16px;flex-wrap:wrap}.r b{font-weight:500}.r{color:var(--dim)}.r.food b{color:var(--food)}.r.wood b{color:var(--wood)}.r.gold b{color:var(--gold)}
@@ -3246,14 +3276,14 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .running{color:var(--run)}.running .dot{background:var(--run)}
 .awaiting_approval{color:var(--wait)}.awaiting_approval .dot{background:var(--wait)}
 .idle{color:var(--idle)}.idle .dot{background:var(--idle)}.done{color:var(--done)}.done .dot{background:var(--done)}
-button{font:inherit;padding:4px 12px;border-radius:6px;border:1px solid var(--line);cursor:pointer;background:#26200f;color:var(--ink)}
-button.ok{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}button.no{border-color:#5b2a1a;background:#2a140f;color:var(--alert)}
-.gate td{background:#2a1c05}.empty{padding:16px;color:var(--dim)}
+button{font:inherit;padding:4px 12px;border-radius:6px;border:1px solid var(--line);cursor:pointer;background:#f0f0ee;color:var(--ink)}
+button.ok{border-color:#e1f2d1;background:#edf6e6;color:var(--green)}button.no{border-color:#f2d8d0;background:#f6e9e6;color:var(--alert)}
+.gate td{background:#f2f1ef}.empty{padding:16px;color:var(--dim)}
 .tech{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px}
 .chip{padding:4px 12px;border-radius:6px;border:1px solid var(--line);font-size:12px;color:var(--dim)}
-.chip.on{border-color:#3a5a1a;background:#14240c;color:var(--green)}
+.chip.on{border-color:#e1f2d1;background:#eef8e9;color:var(--green)}
 .chip button{margin-left:8px;padding:2px 8px;font-size:11px}
-.propose{padding:12px 16px;background:#241a05;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.propose{padding:12px 16px;background:#f3f2f1;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .propose .why{color:var(--dim);font-size:12px}.propose-none{padding:12px 16px;color:var(--dim);font-size:12px}
 .log{margin:0;padding:12px 16px;font-size:12px;line-height:1.7}
 .log div{color:var(--dim)}.log .k-build,.log .k-goal{color:var(--green)}.log .k-gate,.log .k-approve{color:var(--gold)}
@@ -3263,8 +3293,8 @@ button.ok{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}button.no{b
 .kv{padding:12px 16px}.kv div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:4px 0}
 .kv b{color:var(--gold)}.foot{color:var(--dim);font-size:11px;text-align:center;padding-bottom:16px}
 .badge{padding:2px 8px;border-radius:6px;font-size:11px;border:1px solid var(--line)}
-.badge.t0{color:var(--dim)}.badge.t1{color:var(--blue);border-color:#2a3a5a}.badge.t2{color:var(--gold);border-color:#5a4a1a;background:#241a05}
-.mini{display:inline-block;width:70px;height:7px;background:#0e0a05;border:1px solid var(--line);border-radius:5px;overflow:hidden;vertical-align:middle;margin-right:8px}
+.badge.t0{color:var(--dim)}.badge.t1{color:var(--blue);border-color:#d1d9ea}.badge.t2{color:var(--gold);border-color:#e3e2df;background:#f3f2f1}
+.mini{display:inline-block;width:70px;height:7px;background:#f7f7f6;border:1px solid var(--line);border-radius:5px;overflow:hidden;vertical-align:middle;margin-right:8px}
 .minifill{display:block;height:100%;background:var(--gold)}
 </style>
 <header>
@@ -3313,7 +3343,7 @@ button.ok{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}button.no{b
     <div id=proposal></div>
     <div class=tech id=visions></div></div>
   <div class="card wide"><h2>Event log &mdash; permanent (<span id=evcount>0</span> total)
-    &nbsp;<select id=logfilter onchange=renderLog() style="background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font:inherit"><option value="">all kinds</option></select></h2>
+    &nbsp;<select id=logfilter onchange=renderLog() style="background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font:inherit"><option value="">all kinds</option></select></h2>
     <div class=log id=log></div></div>
   <p class=foot>director auto-plays &middot; live over the checkpointer + World + anchor &middot; the game state is the oracle</p>
 </main>
@@ -3371,7 +3401,7 @@ async function tick(){
     <div><span>current assets (stock)</span><b>${(bs.current_total||0).toLocaleString()}</b></div>
     ${Object.entries(bs.current_assets||{}).map(([r,v])=>`<div><span>&nbsp;&nbsp;${r}${r==='food'&&bs.food_cap?` (cap ${bs.food_cap.toLocaleString()}, spoils above)`:''}</span><b>${v.toLocaleString()}</b></div>`).join('')}
     <div><span>fixed assets (at build cost)</span><b>${(bs.fixed_assets||0).toLocaleString()}</b></div>
-    ${Object.entries(bs.conditions||{}).map(([n,c])=>`<div><span>&nbsp;&nbsp;${esc(n)} condition</span><b style="color:${c>70?'var(--ok,#a8e086)':c>40?'#e0b23a':'#fca5a5'}">${c}%</b></div>`).join('')}
+    ${Object.entries(bs.conditions||{}).map(([n,c])=>`<div><span>&nbsp;&nbsp;${esc(n)} condition</span><b style="color:${c>70?'var(--ok,#599933)':c>40?'#a27b16':'#b71515'}">${c}%</b></div>`).join('')}
     <div><span>disrepair liability</span><b style="color:var(--alert)">-${(bs.disrepair_liability||0).toLocaleString()}</b></div>
     <div><span>intangibles</span><b>${(bs.intangibles||{}).lessons||0} lessons &middot; ${(bs.intangibles||{}).external_facts||0} facts</b></div>
     <div><span>outstanding compute</span><b>${(bs.outstanding_compute||0).toLocaleString()}</b></div>
@@ -3442,20 +3472,20 @@ AGENTS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Agent Health — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
-header{padding:16px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:16px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold)}
 .ops{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto}
-select,input,button{background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
-button{cursor:pointer;background:#26200f}button.ok{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}
-button.no{border-color:#5b2a1a;background:#2a140f;color:var(--alert)}
+select,input,button{background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
+button{cursor:pointer;background:#f0f0ee}button.ok{border-color:#e1f2d1;background:#edf6e6;color:var(--green)}
+button.no{border-color:#f2d8d0;background:#f6e9e6;color:var(--alert)}
 main{padding:20px;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));max-width:1200px;margin:0 auto}
 .a{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
 .a.overwork{border-color:var(--bad)}
 .a h3{margin:0 0 2px;font-size:14px}.badge{font-size:11px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;color:var(--dim)}
 .badge.t1{color:var(--blue)}.badge.t2{color:var(--gold)}
 .work{color:var(--dim);margin:8px 0}
-.hbar{height:12px;background:#0e0a05;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:8px 0}
+.hbar{height:12px;background:#f7f7f6;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:8px 0}
 .hfill{height:100%}
 .stat{display:flex;justify-content:space-between;color:var(--dim);padding:2px 0}.stat b{color:var(--ink)}
 .flag{color:var(--bad);font-weight:500}.ctl{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
@@ -3510,7 +3540,7 @@ async function tick(){
     <div class=stat><span>lifetime burn</span><b>${(sy.lifetime_burn||0).toLocaleString()} compute ever &middot; value ${sy.value_per_1k} contribution per 1k</b></div>
     <div class=stat><span>errors (recent)</span><b>${sy.errors_recent}</b></div>
     <div class=stat><span>storage</span><b>${esc(sy.storage||'—')}</b></div>
-    <div class=stat><span>data volume</span><b style="color:${(sy.disk&&sy.disk.used_pct>=80)?'#fca5a5':'inherit'}">${sy.disk?`${sy.disk.used_pct}% full &middot; ${sy.disk.free_mb}MB free of ${sy.disk.total_mb}MB`:'—'}${(sy.disk&&sy.disk.used_pct>=80)?' &middot; <span class=flag><i class="ic ic-warn"></i>at 100% the world stops governing</span>':''}</b></div>
+    <div class=stat><span>data volume</span><b style="color:${(sy.disk&&sy.disk.used_pct>=80)?'#b71515':'inherit'}">${sy.disk?`${sy.disk.used_pct}% full &middot; ${sy.disk.free_mb}MB free of ${sy.disk.total_mb}MB`:'—'}${(sy.disk&&sy.disk.used_pct>=80)?' &middot; <span class=flag><i class="ic ic-warn"></i>at 100% the world stops governing</span>':''}</b></div>
     ${sy.storage_faults?`<div class=stat><span><i class="ic ic-warn"></i>failed writes</span><b style="color:var(--alert)">${sy.storage_faults.toLocaleString()} &middot; last at ${esc(sy.storage_last_fault||'—')} &middot; the anchor is not recording</b></div>`:''}
     <div class=stat><span>memory</span><b>${esc(sy.memory||'—')}</b></div>
     <div class=stat><span>nightly archive</span><b>${(sy.archives&&sy.archives.length)?`${sy.archives.length} file${sy.archives.length===1?'':'s'} &middot; newest ${esc(sy.archives[0].name)} (${sy.archives[0].mb}MB) &middot; <a href="#" style="color:var(--gold)" onclick="archiveNow(this);return false">run now</a>`:`none yet &middot; runs after 02:00 UTC &middot; <a href="#" style="color:var(--gold)" onclick="archiveNow(this);return false">run now</a>`}</b></div>
@@ -3566,7 +3596,7 @@ async function archiveNow(el){
 tick(); setInterval(tick,1000);
 hallTick(); setInterval(hallTick,5000);
 </script>
-</html>""", bad="#ef4444")
+</html>""", bad="#ad0b0b")
 
 
 CHATS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
@@ -3574,24 +3604,24 @@ CHATS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Chats — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none;margin-left:8px}
 .wrap{flex:1;display:flex;min-height:0}
 .side{width:260px;border-right:1px solid var(--line);overflow:auto;flex-shrink:0}
 .p{padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}
-.p:hover{background:#241a0f}.p.sel{background:#2a1f10;border-left:3px solid var(--gold)}
+.p:hover{background:#f0f0ef}.p.sel{background:#efeeed;border-left:3px solid var(--gold)}
 .p .n{display:flex;justify-content:space-between}.p .n b{font-size:13px}
 .badge{font-size:10px;padding:0 8px;border:1px solid var(--line);border-radius:6px;color:var(--dim)}
 .p .last{color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .main{flex:1;display:flex;flex-direction:column;min-width:0}
 .msgs{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
 .m{max-width:75%;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
-.m.mine{align-self:flex-end;background:var(--mine);border-color:#3a5a1a}
+.m.mine{align-self:flex-end;background:var(--mine);border-color:#e1f2d1}
 .m .s{font-size:10px;color:var(--dim);margin-bottom:2px}
 .compose{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
-input{flex:1;background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
-button{background:#1a2a0f;color:var(--green);border:1px solid #3a5a1a;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit}
+input{flex:1;background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
+button{background:#edf6e6;color:var(--green);border:1px solid #e1f2d1;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit}
 .hint{color:var(--dim);padding:16px}
 </style>
 <header><h1>Chats</h1></header>
@@ -3641,8 +3671,8 @@ RULES_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Rules & Constitution — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:16px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:16px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 main{max-width:1000px;margin:0 auto;padding:20px;display:grid;gap:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -3652,10 +3682,10 @@ th{color:var(--dim);font-size:10px;}
 .p{padding:12px 16px}.chip{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:6px;margin:2px;color:var(--dim)}
 pre{white-space:pre-wrap;word-break:break-word;padding:16px;margin:0;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;color:var(--ink)}
 pre .h{color:var(--gold);font-weight:500}
-textarea{width:100%;min-height:340px;background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:12px;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace}
+textarea{width:100%;min-height:340px;background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:12px;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace}
 .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
-.row input{flex:1;min-width:220px;background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
-.row button,button{cursor:pointer;background:#1a2a0f;color:var(--green);border:1px solid #3a5a1a;border-radius:8px;padding:8px 16px;font:inherit}
+.row input{flex:1;min-width:220px;background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
+.row button,button{cursor:pointer;background:#edf6e6;color:var(--green);border:1px solid #e1f2d1;border-radius:8px;padding:8px 16px;font:inherit}
 </style>
 <header><h1>Rules and constitution</h1>
   </header>
@@ -3730,18 +3760,18 @@ LOGS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Logs — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
-select,input,button{background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
-button{cursor:pointer}button.on{border-color:#3a5a1a;background:#1a2a0f;color:var(--green)}
+select,input,button{background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
+button{cursor:pointer}button.on{border-color:#e1f2d1;background:#edf6e6;color:var(--green)}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 .log{flex:1;overflow:auto;padding:12px 20px}
 .log div{white-space:pre-wrap;word-break:break-word;color:var(--dim);padding:2px 0}
 .k-build,.k-goal,.k-promote{color:var(--green)}.k-gate,.k-approve,.k-governor,.k-operator,.k-vision{color:var(--gold)}
 .k-reap,.k-cap,.k-waste,.k-error{color:var(--alert)}.k-board,.k-message,.k-ingest,.k-proposal,.k-development,.k-constitution,.k-vision-change,.k-rebrief{color:var(--blue)}
 .k-skill{color:var(--gold);font-weight:500}.k-gather{color:var(--gather)}.k-spawn,.k-retask,.k-turn{color:var(--ink)}
-mark{background:#5a4a1a;color:#fff}
+mark{background:#e3e2df;color:#fff}
 </style>
 <header>
   <h1>Logs</h1>
@@ -3815,7 +3845,7 @@ LANGUAGE_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Language — Phoenix</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
 header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 h1{font-size:15px;margin:0}.meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1150px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
@@ -3874,8 +3904,8 @@ SKILLS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Skills & Reasoning — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1150px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
@@ -3950,8 +3980,8 @@ LEADERBOARD_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Leaderboard — Phoenix Eval</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1200px;margin:0 auto;padding:16px}
@@ -4027,8 +4057,8 @@ WORK_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Workboard — real work</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#12211c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#edf3f1}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1150px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
@@ -4040,12 +4070,12 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 16px;text-align:left
 th{color:var(--dim);font-size:10px;}
 .tag{padding:2px 8px;border:1px solid var(--line);border-radius:6px;font-size:11px}
 .t-open{color:var(--red)}.t-done{color:var(--green)}.t-assigned{color:var(--gold)}
-.bar{height:10px;background:#0d1714;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
+.bar{height:10px;background:#f1f5f4;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
 .fill{height:100%;background:var(--green);transition:width .5s}
 pre{margin:0;padding:12px 16px;overflow:auto;max-height:420px;color:var(--dim);font-size:12px}
-button{background:#14261f;color:var(--green);border:1px solid #2c4a3c;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit}
+button{background:#eaf2ef;color:var(--green);border:1px solid #dbe6e1;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit}
 button:disabled{opacity:.4;cursor:wait}
-input{background:#0d1714;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;width:110px}
+input{background:#f1f5f4;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;width:110px}
 #result{white-space:pre-wrap;color:var(--dim)}
 .log div{color:var(--dim);padding:2px 16px;font-size:12px}
 </style>
@@ -4066,7 +4096,7 @@ input{background:#0d1714;color:var(--ink);border:1px solid var(--line);border-ra
   <div class=card><h2>Run a worker</h2><div class=p>
     Agent id <input id=agent value="dev-01">
     <button id=runbtn onclick=runWorker()>Run one work cycle</button>
-    <button onclick=resetSandbox() style="color:var(--gold);border-color:#5a4a1a;background:#241f0f">Reset sandbox (reopen tasks)</button>
+    <button onclick=resetSandbox() style="color:var(--gold);border-color:#e3e2df;background:#f0f0ef">Reset sandbox (reopen tasks)</button>
     <div style="margin-top:12px" id=result>The worker reads the first open task and its failing test,
     proposes a fix through the live brain, applies it in the sandbox, and the oracle re-scores.
     A patch that breaks tests is auto-reverted. It cannot edit the tests.</div></div></div>
@@ -4106,7 +4136,7 @@ async function runWorker(){
 }
 load(); setInterval(load,4000);
 </script>
-</html>""", bg="#0b1210", panel="#111c18", line="#1e332b", ink="#e8f0ec", dim="#8fa89d", green="#7bd88f")
+</html>""", bg="#f2f8f4", panel="#ffffff", line="#dcebe2", ink="#10231a", dim="#56695f", green="#1f7a35")
 
 
 # ── /flow — how a decision actually travels through the constitution ──────────
@@ -4122,8 +4152,8 @@ FLOW_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Decision Flow — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
@@ -4137,7 +4167,7 @@ main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
 .kpi div{background:var(--panel);padding:12px 16px}
 .kpi b{display:block;font-size:19px;color:var(--ink);line-height:1.3}
 .kpi span{color:var(--dim);font-size:10px;}
-.bar{height:26px;display:flex;border-radius:5px;overflow:hidden;background:#241a0f;margin:2px 0 8px}
+.bar{height:26px;display:flex;border-radius:5px;overflow:hidden;background:#f0f0ef;margin:2px 0 8px}
 .bar i{display:block;height:100%}
 .rowlab{display:flex;gap:8px;font-size:11px;color:var(--dim);align-items:baseline}
 .rowlab b{color:var(--ink)}
@@ -4199,7 +4229,7 @@ const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[
 const when=t=>t?new Date(t*1000).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'\u2014';
 const N=n=>(n||0).toLocaleString();
 const SVGNS='http://www.w3.org/2000/svg';
-const COL=[C.green,C.gold,C.blue,C.dim,C.bad,'#c9a0dc'];
+const COL=[C.green,C.gold,C.blue,C.dim,C.bad,'#4a275a'];
 function el(t,a,x){const n=document.createElementNS(SVGNS,t);for(const k in a)n.setAttribute(k,a[k]);
   if(x!==undefined)n.textContent=x;return n}
 
@@ -4293,7 +4323,7 @@ async function tick(){
   $('actors').innerHTML=acts.length?acts.map(a=>`<div style="padding:8px 16px;border-bottom:1px solid var(--line)">
       <div class=rowlab><b>${esc(a.actor)}</b><span>${N(a.n)} decisions</span>
         <s>${a.measured_pct}% measured</s></div>
-      <div class=bar style="height:6px;margin:4px 0 0"><i style="width:${a.measured_pct}%;background:#a8e086"></i></div>
+      <div class=bar style="height:6px;margin:4px 0 0"><i style="width:${a.measured_pct}%;background:#599933"></i></div>
     </div>`).join('') : '<div class=empty>Nobody has decided anything yet.</div>';
 
   const js=d.journeys||[];
@@ -4327,8 +4357,8 @@ COMMS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Conversations — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px}
@@ -4342,15 +4372,15 @@ main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .note{padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 .empty{padding:16px;color:var(--dim)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
-.ghost{background:#241a0f;border:1px solid var(--line);color:var(--dim);border-radius:5px;
+.ghost{background:#f0f0ef;border:1px solid var(--line);color:var(--dim);border-radius:5px;
   padding:2px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
 .ghost:hover{border-color:var(--gold);color:var(--gold)}
-.ghost[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#2c2013}
+.ghost[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#eeedec}
 details{border-bottom:1px solid var(--line)}
 details[open]{background:#241a0f55}
 summary{padding:8px 16px;cursor:pointer;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;list-style:none}
 summary::-webkit-details-marker{display:none}
-summary:hover{background:#241a0f}
+summary:hover{background:#f0f0ef}
 .who{color:var(--gold);font-weight:500}
 .snip{color:var(--sub);flex:1 1 260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .when{color:var(--dim);font-size:11px}
@@ -4453,8 +4483,8 @@ NETWORK_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <title>Communication Network — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
@@ -4470,21 +4500,21 @@ main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
 .kpi span{color:var(--dim);font-size:10px;}
 .row{padding:8px 16px;border-bottom:1px solid var(--line)}
 .row b{color:var(--gold)}.row .m{color:var(--dim);font-size:11px}
-.bar{height:6px;border-radius:3px;background:#241a0f;overflow:hidden;margin-top:4px}
+.bar{height:6px;border-radius:3px;background:#f0f0ef;overflow:hidden;margin-top:4px}
 .bar i{display:block;height:100%;background:var(--gold)}
 .legend{display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 .note{padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 .empty{padding:16px;color:var(--dim)}
 svg text{font:10px ui-monospace,Menlo,monospace}
-#tip{position:fixed;pointer-events:none;background:#241a0f;border:1px solid var(--gold);border-radius:6px;
+#tip{position:fixed;pointer-events:none;background:#f0f0ef;border:1px solid var(--gold);border-radius:6px;
   padding:8px 8px;font-size:11px;max-width:330px;display:none;z-index:50}
-.ghost{background:#241a0f;border:1px solid var(--line);color:var(--gold);border-radius:5px;
+.ghost{background:#f0f0ef;border:1px solid var(--line);color:var(--gold);border-radius:5px;
   padding:2px 8px;font:11px ui-monospace,Menlo,monospace;cursor:pointer;text-transform:none}
 .ghost:hover{border-color:var(--gold)}
 /* Expanded: the graph owns the window. Everything else stays in the DOM, so the
    page keeps working and Escape puts it straight back. */
 #graphcard.expanded{position:fixed;inset:10px;z-index:60;overflow:auto;
-  box-shadow:0 0 0 100vmax rgba(9,6,3,.86)}
+  box-shadow:0 0 0 100vmax rgba(255,255,255,0.86)}
 #graphcard.expanded #net{height:auto}
 #graphcard.expanded .note{display:none}
 @media(max-width:900px){main{grid-template-columns:1fr}}
@@ -4678,7 +4708,7 @@ function render(d){
     const r=RAD[n.id];
     const dim=FOCUS&&FOCUS!==n.id&&!drawn.some(e=>
       (e.from===FOCUS&&e.to===n.id)||(e.to===FOCUS&&e.from===n.id));
-    const col=p.office?C.blue:n.alive?(n.tier>=2?C.gold:C.green):'#5d4b33';
+    const col=p.office?C.blue:n.alive?(n.tier>=2?C.gold:C.green):'#dcdbda';
     const g=el('g',{opacity:dim?0.2:1});
     const halo=p.office?el('circle',{cx:p.x,cy:p.y,r:r+7,fill:'none',
       stroke:C.blue,'stroke-opacity':0.3,'stroke-dasharray':'3 3'}):null;
@@ -4688,7 +4718,7 @@ function render(d){
     g.appendChild(dot);
     const out=p.x>CX;
     const lab=el('text',{x:p.x+(p.office?0:(out?r+6:-(r+6))),
-      y:p.y+(p.office?r+15:4),fill:n.alive?C.ink:'#7a6547','font-size':big?13:11,
+      y:p.y+(p.office?r+15:4),fill:n.alive?C.ink:'#7b6546','font-size':big?13:11,
       'text-anchor':p.office?'middle':(out?'start':'end')},n.id);
     g.appendChild(lab);
     // Hold the pieces whose geometry follows the radius, so the animation loop can
@@ -4863,8 +4893,8 @@ MAP_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <style>
 /*TOKENS*/
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
-font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:linear-gradient(180deg,#241a0f,#1c150d)}
+font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:linear-gradient(180deg,#f0f0ef,#f3f2f1)}
 h1{font-size:15px;margin:0;}
 a{color:var(--gold);text-decoration:none}
 .age{font-size:12px;color:var(--dim);white-space:nowrap}
@@ -4886,14 +4916,14 @@ canvas{display:block;width:100%;height:auto}
   <div class=card>
     <canvas id=cv></canvas>
     <div class=legend>
-      <span><i class=sw style="background:#8b5a2b"></i>house</span>
-      <span><i class=sw style="background:#c9b98f"></i>mill</span>
-      <span><i class=sw style="background:#5a8a3a"></i>lumber camp</span>
-      <span><i class=sw style="background:#e0b23a"></i>mining camp</span>
-      <span><i class=sw style="background:#8ab4ff"></i>adopted development</span>
-      <span><i class=sw style="background:#e05a5a;border-radius:50%"></i>villager (colour = resource)</span>
-      <span><i class=sw style="background:#e0b23a;border-radius:50%"></i>herald</span>
-      <span><i class=sw style="border:1.5px dashed #5a8a3a;background:none;border-radius:50%"></i>proximity ring — camps inside earn +yield</span>
+      <span><i class=sw style="background:#8d5a29"></i>house</span>
+      <span><i class=sw style="background:#5a564c"></i>mill</span>
+      <span><i class=sw style="background:#5a8c38"></i>lumber camp</span>
+      <span><i class=sw style="background:#a27b16"></i>mining camp</span>
+      <span><i class=sw style="background:#0f4ebd"></i>adopted development</span>
+      <span><i class=sw style="background:#9e1a1a;border-radius:50%"></i>villager (colour = resource)</span>
+      <span><i class=sw style="background:#a27b16;border-radius:50%"></i>herald</span>
+      <span><i class=sw style="border:1.5px dashed #5a8c38;background:none;border-radius:50%"></i>proximity ring — camps inside earn +yield</span>
       <span id=mapcount style="margin-left:auto"></span>
     </div>
   </div>
@@ -4923,19 +4953,19 @@ const shade=(hex,d)=>{const n=parseInt(hex.slice(1),16),r=Math.min(255,Math.max(
 // registry-driven sprites: the server names shape/color/layer/rank per kind
 // (m.registry). Grander works (higher rank) draw bigger; worn assets fade; every
 // building sits on a ground shadow with a dark outline so it reads against terrain.
-const OUTLINE='rgba(10,7,3,.75)';
+const OUTLINE='rgba(255,255,255,0.75)';
 function outlineRect(x,y,w,h,col){g.fillStyle=col;g.fillRect(x,y,w,h);
   g.strokeStyle=OUTLINE;g.lineWidth=1;g.strokeRect(x+0.5,y+0.5,w-1,h-1);}
 function outlinePath(col){g.fillStyle=col;g.fill();
   g.strokeStyle=OUTLINE;g.lineWidth=1;g.stroke();}
 function drawBuilding(p,reg,T){
-  const e=(reg&&reg[p.name])||{shape:'diamond',color:'#8ab4ff'};
+  const e=(reg&&reg[p.name])||{shape:'diamond',color:'#0f4ebd'};
   const R=srand((p.id||1)+7),v=R(),v2=R(),v3=R(),
     px=(p.x+0.5)*T,py=(p.y+0.5)*T,rk=Math.min(4,e.rank||2),
     s=T*(0.58+0.07*rk+v*0.08),x=px-s/2,y=py-s/2,
     col=shade(e.color,Math.round((v2-0.5)*36)),
     worn=Math.max(0.45,(p.condition==null?100:p.condition)/100);
-  g.fillStyle='rgba(0,0,0,.35)';g.beginPath();               // ground shadow
+  g.fillStyle='rgba(255,255,255,0.35)';g.beginPath();               // ground shadow
   g.ellipse(px,py+s*0.44,s*0.55,s*0.15,0,0,7);g.fill();
   g.globalAlpha=worn;
   if(e.shape==='house'){
@@ -4943,32 +4973,32 @@ function drawBuilding(p,reg,T){
     g.beginPath();                                            // two roof lines
     if(v2>0.5){g.moveTo(x-s*0.1,y+s*0.4);g.lineTo(px,y-s*0.12);g.lineTo(x+s*1.1,y+s*0.4);}
     else{g.moveTo(x-s*0.08,y+s*0.42);g.lineTo(x+s*0.35,y+s*0.04);g.lineTo(x+s*1.08,y+s*0.42);}
-    g.closePath();outlinePath(shade('#5a3a1a',Math.round((v-0.5)*28)));
-    outlineRect(px-s*0.12+((v3-0.5)*s*0.3),y+s*0.62,s*0.24,s*0.35,'#2a1a0c'); // door
-    g.fillStyle='#e0b23a';g.fillRect(x+s*(v3>0.5?0.14:0.66),y+s*0.48,s*0.13,s*0.13);} // lit window
+    g.closePath();outlinePath(shade('#e3e1df',Math.round((v-0.5)*28)));
+    outlineRect(px-s*0.12+((v3-0.5)*s*0.3),y+s*0.62,s*0.24,s*0.35,'#f0efee'); // door
+    g.fillStyle='#a27b16';g.fillRect(x+s*(v3>0.5?0.14:0.66),y+s*0.48,s*0.13,s*0.13);} // lit window
   else if(e.shape==='mill'){
     g.beginPath();g.moveTo(x+s*0.18,y+s*1.0);g.lineTo(x+s*0.3,y+s*0.22); // tapered tower
     g.lineTo(x+s*0.7,y+s*0.22);g.lineTo(x+s*0.82,y+s*1.0);g.closePath();outlinePath(col);
     g.beginPath();g.moveTo(x+s*0.24,y+s*0.24);g.lineTo(px,y-s*0.02);     // cap
-    g.lineTo(x+s*0.76,y+s*0.24);g.closePath();outlinePath('#5a3a1a');
-    outlineRect(px-s*0.1,y+s*0.72,s*0.2,s*0.28,'#2a1a0c');               // door
-    g.strokeStyle='#f0e6d2';g.lineWidth=Math.max(1.5,T*0.045);
+    g.lineTo(x+s*0.76,y+s*0.24);g.closePath();outlinePath('#e3e1df');
+    outlineRect(px-s*0.1,y+s*0.72,s*0.2,s*0.28,'#f0efee');               // door
+    g.strokeStyle='#2e2b24';g.lineWidth=Math.max(1.5,T*0.045);
     const a=performance.now()/(800+v*400)+v2*6;                          // blades
     for(let i=0;i<4;i++){g.beginPath();g.moveTo(px,y+s*0.2);
       g.lineTo(px+Math.cos(a+i*Math.PI/2)*s*0.5,y+s*0.2+Math.sin(a+i*Math.PI/2)*s*0.5);g.stroke();}
-    g.fillStyle='#f0e6d2';g.beginPath();g.arc(px,y+s*0.2,s*0.06,0,7);g.fill();}
+    g.fillStyle='#2e2b24';g.beginPath();g.arc(px,y+s*0.2,s*0.06,0,7);g.fill();}
   else if(e.shape==='camp'){
     outlineRect(x,y+s*0.45,s,s*0.5,col);                                 // hut
     g.beginPath();g.moveTo(x-s*0.06,y+s*0.5);g.lineTo(px,y+s*0.12);      // roof
-    g.lineTo(x+s*1.06,y+s*0.5);g.closePath();outlinePath('#4a331a');
-    g.fillStyle=e.accent||'#b5793a';const n=2+Math.floor(v*3);           // stock pile
+    g.lineTo(x+s*1.06,y+s*0.5);g.closePath();outlinePath('#e6e5e3');
+    g.fillStyle=e.accent||'#8d5d2a';const n=2+Math.floor(v*3);           // stock pile
     for(let i=0;i<n;i++){g.beginPath();
       g.arc(x+s*(0.2+(n>1?i*0.6/(n-1):0.3)),y+s*1.0,s*0.11,0,7);g.fill();
       g.strokeStyle=OUTLINE;g.lineWidth=1;g.stroke();}}
   else if(e.shape==='tech'){
-    g.fillStyle='rgba(36,26,5,.9)';g.beginPath();                        // badge chip
+    g.fillStyle='rgba(255,255,255,0.9)';g.beginPath();                        // badge chip
     g.arc(px,py,s*0.42,0,7);g.fill();
-    g.strokeStyle='#e0b23a';g.lineWidth=1;g.stroke();
+    g.strokeStyle='#a27b16';g.lineWidth=1;g.stroke();
     g.strokeStyle=col;g.lineWidth=Math.max(1.5,T*0.04);
     g.beginPath();g.arc(px-s*0.12,py+s*0.14,s*0.15,0,7);g.stroke();      // wheel
     g.beginPath();g.moveTo(px-s*0.12,py-s*0.02);g.lineTo(px+s*0.3,py-s*0.2);g.stroke();}
@@ -4976,7 +5006,7 @@ function drawBuilding(p,reg,T){
     g.beginPath();g.moveTo(px,py-d);g.lineTo(px+d,py);g.lineTo(px,py+d);
     g.lineTo(px-d,py);g.closePath();outlinePath(e.color);
     g.beginPath();g.moveTo(px,py-d);g.lineTo(px+d*0.5,py-d*0.35);        // top facet
-    g.lineTo(px-d*0.5,py-d*0.35);g.closePath();g.fillStyle='rgba(240,230,210,.35)';g.fill();}
+    g.lineTo(px-d*0.5,py-d*0.35);g.closePath();g.fillStyle='rgba(0,0,0,0.24)';g.fill();}
   g.globalAlpha=1;
   g.fillStyle='rgba(176,154,114,.8)';g.textAlign='center';               // name label
   g.font=`${Math.max(7,T*0.19)}px ui-monospace,Menlo,monospace`;
@@ -4993,11 +5023,11 @@ function draw(){
   const t=performance.now()/1000;
   for(let x=0;x<W;x++)for(let y=0;y<H;y++){          // terrain
     const h=hash(x,y);
-    g.fillStyle=h<0.5?'#171107':'#1a130a';
+    g.fillStyle=h<0.5?'#f5f5f4':'#f4f3f2';
     g.fillRect(x*T,y*T,T,T);
-    if(h>0.87){g.fillStyle='#20180c';g.fillRect(x*T+T*0.3,y*T+T*0.55,T*0.12,T*0.12);} // tufts
+    if(h>0.87){g.fillStyle='#f2f1f1';g.fillRect(x*T+T*0.3,y*T+T*0.55,T*0.12,T*0.12);} // tufts
   }
-  g.strokeStyle='rgba(58,44,24,.45)';g.lineWidth=1;   // grid
+  g.strokeStyle='rgba(255,255,255,0.45)';g.lineWidth=1;   // grid
   for(let x=0;x<=W;x++){g.beginPath();g.moveTo(x*T,0);g.lineTo(x*T,cssH);g.stroke();}
   for(let y=0;y<=H;y++){g.beginPath();g.moveTo(0,y*T);g.lineTo(cssW,y*T);g.stroke();}
   if(m.grounds)GROUNDS=Object.fromEntries(Object.entries(m.grounds).map(([r,[gx,gy]])=>[r,{x:gx+0.5,y:gy+0.5}]));
@@ -5013,7 +5043,7 @@ function draw(){
   for(const tl of (m.terrain||[])){
     const cx=(tl.x+0.5)*T,cy=(tl.y+0.5)*T,hh=hash(tl.x,tl.y),
       life=tl.cls==='water'?1:Math.max(0.15,tl.stock/maxStock);
-    if(tl.cls==='water'){g.fillStyle='#16303a';g.fillRect(tl.x*T+1,tl.y*T+1,T-2,T-2);
+    if(tl.cls==='water'){g.fillStyle='#dfeef3';g.fillRect(tl.x*T+1,tl.y*T+1,T-2,T-2);
       g.strokeStyle='rgba(138,180,255,.3)';g.lineWidth=1;
       g.beginPath();g.moveTo(cx-T*0.25,cy+Math.sin(t*1.5+tl.x*2)*2);
       g.lineTo(cx+T*0.25,cy+Math.sin(t*1.5+tl.x*2)*2);g.stroke();continue;}
@@ -5021,13 +5051,13 @@ function draw(){
     if(tl.cls==='forest'){const n=1+Math.floor(hh*3);
       for(let i=0;i<n;i++){const tx2=cx+(hash(tl.x+i+1,tl.y)-0.5)*T*0.6,
         ty2=cy+(hash(tl.x,tl.y+i+1)-0.5)*T*0.5;
-        g.fillStyle='#2c4a1c';g.beginPath();g.moveTo(tx2,ty2-T*0.26);
+        g.fillStyle='#e1f0d8';g.beginPath();g.moveTo(tx2,ty2-T*0.26);
         g.lineTo(tx2+T*0.16,ty2+T*0.12);g.lineTo(tx2-T*0.16,ty2+T*0.12);g.fill();
-        g.fillStyle='#4a331a';g.fillRect(tx2-T*0.03,ty2+T*0.12,T*0.06,T*0.1);}}
-    else if(tl.cls==='berries'){g.fillStyle='#a03a3a';
+        g.fillStyle='#e6e5e3';g.fillRect(tx2-T*0.03,ty2+T*0.12,T*0.06,T*0.1);}}
+    else if(tl.cls==='berries'){g.fillStyle='#983434';
       for(let i=0;i<2+Math.floor(hh*2);i++){g.beginPath();
         g.arc(cx+(hash(tl.x+9+i,tl.y)-0.5)*T*0.5,cy+(hash(tl.x,tl.y+9+i)-0.5)*T*0.5,T*0.1,0,7);g.fill();}}
-    else if(tl.cls==='gold_seam'){g.fillStyle='#e0b23a';
+    else if(tl.cls==='gold_seam'){g.fillStyle='#a27b16';
       const gx2=cx+(hh-0.5)*T*0.4;
       g.beginPath();g.moveTo(gx2,cy-T*0.12);g.lineTo(gx2+T*0.12,cy);
       g.lineTo(gx2,cy+T*0.12);g.lineTo(gx2-T*0.12,cy);g.fill();}
@@ -5035,9 +5065,9 @@ function draw(){
   }
   // town centre
   const tc=m.town,tx=(tc[0]+0.5)*T,ty=(tc[1]+0.5)*T;
-  g.fillStyle='#241a05';g.fillRect(tx-T*0.7,ty-T*0.7,T*1.4,T*1.4);
-  g.strokeStyle='#e0b23a';g.lineWidth=2;g.strokeRect(tx-T*0.7,ty-T*0.7,T*1.4,T*1.4);
-  g.fillStyle='#e0b23a';g.font=`${Math.max(9,T*0.32)}px ui-monospace,Menlo,monospace`;
+  g.fillStyle='#f3f2f1';g.fillRect(tx-T*0.7,ty-T*0.7,T*1.4,T*1.4);
+  g.strokeStyle='#a27b16';g.lineWidth=2;g.strokeRect(tx-T*0.7,ty-T*0.7,T*1.4,T*1.4);
+  g.fillStyle='#a27b16';g.font=`${Math.max(9,T*0.32)}px ui-monospace,Menlo,monospace`;
   g.textAlign='center';g.fillText('Town',tx,ty+T*0.1);
   // placements — one tile per built development, condition shown when worn
   const reg=m.registry||{},
@@ -5045,12 +5075,12 @@ function draw(){
   for(const p of byLayer){
     const px=(p.x+0.5)*T,py=(p.y+0.5)*T;
     drawBuilding(p,reg,T);
-    if(p.near&&m.proximity){g.fillStyle='#a8e086';g.textAlign='center';
+    if(p.near&&m.proximity){g.fillStyle='#599933';g.textAlign='center';
       g.font=`${Math.max(8,T*0.22)}px ui-monospace,Menlo,monospace`;
       g.fillText('+'+m.proximity.pct+'%',px,py-T*0.42);}
     if(p.condition<100){
-      g.fillStyle='#0e0a05';g.fillRect(px-T*0.35,py+T*0.36,T*0.7,T*0.1);
-      g.fillStyle=p.condition>50?'#22c55e':'#ef4444';
+      g.fillStyle='#f7f7f6';g.fillRect(px-T*0.35,py+T*0.36,T*0.7,T*0.1);
+      g.fillStyle=p.condition>50?'#18a04a':'#ad0b0b';
       g.fillRect(px-T*0.35,py+T*0.36,T*0.7*p.condition/100,T*0.1);}
   }
   // agents: villagers drift around the ground they work; the herald holds the town
@@ -5059,19 +5089,19 @@ function draw(){
     const res=(a.task||'').split(' ')[1]||'food';
     if(a.role==='herald'){
       const hx=tx+T*1.1,hy=ty;
-      g.fillStyle='#e0b23a';g.beginPath();g.arc(hx,hy,T*0.16,0,7);g.fill();
-      if(a.pending){g.strokeStyle='#f59e0b';g.lineWidth=2;
+      g.fillStyle='#a27b16';g.beginPath();g.arc(hx,hy,T*0.16,0,7);g.fill();
+      if(a.pending){g.strokeStyle='#b57303';g.lineWidth=2;
         g.beginPath();g.arc(hx,hy,T*(0.26+0.08*Math.sin(t*4)),0,7);g.stroke();}
-      g.fillStyle='#b09a72';g.font=`${Math.max(8,T*0.24)}px ui-monospace,Menlo,monospace`;
+      g.fillStyle='#846f48';g.font=`${Math.max(8,T*0.24)}px ui-monospace,Menlo,monospace`;
       g.fillText(a.uid,hx,hy+T*0.55);continue;}
     const gr=GROUNDS[res]||GROUNDS.food,r=uhash(a.uid),
       k=(afield[res]=(afield[res]||0)+1),
       wob=a.status==='running'?0.35:0.05,ang=k*2.39996+r*0.9,rad=0.9+((k*0.37+r)%1)*1.3,
       vx=(gr.x+Math.cos(ang+t*wob)*rad)*T,vy=(gr.y+Math.sin(ang+t*wob)*rad*0.8)*T,
-      col=res==='food'?'#e05a5a':res==='wood'?'#b5793a':'#e0b23a';
+      col=res==='food'?'#9e1a1a':res==='wood'?'#8d5d2a':'#a27b16';
     if(a.status==='running'){g.fillStyle=col;g.beginPath();g.arc(vx,vy,T*0.14,0,7);g.fill();}
     else{g.strokeStyle=col;g.lineWidth=2;g.beginPath();g.arc(vx,vy,T*0.13,0,7);g.stroke();}
-    g.fillStyle='#b09a72';g.textAlign='center';
+    g.fillStyle='#846f48';g.textAlign='center';
     g.font=`${Math.max(8,T*0.24)}px ui-monospace,Menlo,monospace`;
     g.fillText(a.uid,vx,vy+T*0.5);
   }
@@ -5095,9 +5125,9 @@ function draw(){
       const pad=8,lh=Math.max(12,T*0.32),
         w2=Math.max(...lines.map(l=>g.measureText(l).width))+pad*2,h2=lines.length*lh+pad*1.5,
         bx=Math.min(cssW-w2-4,mouse.x+14),by=Math.max(4,mouse.y-h2-10);
-      g.fillStyle='rgba(18,13,8,.94)';g.beginPath();g.roundRect(bx,by,w2,h2,6);g.fill();
-      g.strokeStyle='#e0b23a';g.lineWidth=1;g.stroke();
-      lines.forEach((l,i)=>{g.fillStyle=i?'#b09a72':'#e0b23a';
+      g.fillStyle='rgba(255,255,255,0.94)';g.beginPath();g.roundRect(bx,by,w2,h2,6);g.fill();
+      g.strokeStyle='#a27b16';g.lineWidth=1;g.stroke();
+      lines.forEach((l,i)=>{g.fillStyle=i?'#846f48':'#a27b16';
         g.fillText(l,bx+pad,by+pad*0.75+lh*(i+0.72));});}
   }
 }

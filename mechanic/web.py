@@ -359,11 +359,11 @@ PAGE = r"""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Software Mechanic — Phoenix</title>
 <style>
-:root{--bg:#171108;--panel:#1f160c;--line:#3a2a14;--ink:#eadfc8;--dim:#9a8a6a;--sub:#c9b890;
-      --gold:#e0b04a;--green:#7cc47a;--bad:#e06a5a;--blue:#7aa9d8}
+:root{--bg:#f5f4f4;--panel:#f2f2f1;--line:#ebeae8;--ink:#2d2a24;--dim:#7b6d51;--sub:#5a554b;
+      --gold:#a07418;--green:#3c733a;--bad:#9e2a1a;--blue:#376695}
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px}
@@ -376,35 +376,35 @@ main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .note{padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 .empty{padding:16px;color:var(--dim)}
 form{display:flex;gap:8px;padding:12px 16px;flex-wrap:wrap;align-items:center}
-input[type=url]{flex:1 1 320px;background:#120d06;border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:6px;font:inherit}
+input[type=url]{flex:1 1 320px;background:#f6f6f5;border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:6px;font:inherit}
 input[type=url]:focus{outline:none;border-color:var(--gold)}
-button{background:#2c2013;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:8px 16px;font:inherit;cursor:pointer}
+button{background:#eeedec;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:8px 16px;font:inherit;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
 #st{flex-basis:100%;color:var(--dim);font-size:11px;min-height:1.2em}
 #st.busy{color:var(--gold)}#st.bad{color:var(--bad)}#st.ok{color:var(--green)}
 table{width:100%;border-collapse:collapse}th,td{padding:8px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:10px;color:var(--dim);font-weight:400}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
-tr.repo{cursor:pointer}tr.repo:hover td{background:#241a0f}tr.repo[aria-selected=true] td{background:#2c2013}
+tr.repo{cursor:pointer}tr.repo:hover td{background:#f0f0ef}tr.repo[aria-selected=true] td{background:#eeedec}
 .tag{border-radius:4px;padding:0 8px;font-size:10px;border:1px solid currentColor;white-space:nowrap}
 .mv{color:var(--green)}.jd{color:var(--blue)}.s-critical,.s-high{color:var(--bad)}.s-medium{color:var(--gold)}.s-low{color:var(--dim)}
 .st-complete{color:var(--green)}.st-halted,.st-failed{color:var(--bad)}.st-analysing,.st-fetching,.st-queued{color:var(--gold)}
 details{border-bottom:1px solid var(--line)}details[open]{background:#241a0f55}
 summary{padding:8px 16px;cursor:pointer;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;list-style:none}
-summary::-webkit-details-marker{display:none}summary:hover{background:#241a0f}
+summary::-webkit-details-marker{display:none}summary:hover{background:#f0f0ef}
 .ttl{font-weight:500;color:var(--gold)}.loc{color:var(--sub);font-size:11px}.rp{color:var(--dim);font-size:11px;margin-left:auto}
 .body{padding:4px 16px 12px 32px;color:var(--ink)}.body p{margin:8px 0}.fix{border-left:3px solid var(--green);padding-left:12px}
 .ev{color:var(--dim);font-size:11px}code{color:var(--sub)}
 .gap{padding:8px 16px;border-bottom:1px solid var(--line);color:var(--sub)}.gap b{color:var(--gold)}
 details.tr{border:0;margin-top:8px}details.tr summary{padding:2px 0;color:var(--dim)}details.tr p{margin:2px 0 2px 12px}
-select.iv{background:#120d06;color:var(--ink);border:1px solid var(--line);border-radius:4px;font:inherit;font-size:11px}
+select.iv{background:#f6f6f5;color:var(--ink);border:1px solid var(--line);border-radius:4px;font:inherit;font-size:11px}
 #runs:empty{display:none}
-pre.diff{margin:8px 0 0 12px;padding:8px 12px;background:#120d06;border:1px solid var(--line);border-radius:6px;font-size:11px;line-height:1.45;overflow-x:auto;white-space:pre}
-.s-slop{color:#c9a0dc}
+pre.diff{margin:8px 0 0 12px;padding:8px 12px;background:#f6f6f5;border:1px solid var(--line);border-radius:6px;font-size:11px;line-height:1.45;overflow-x:auto;white-space:pre}
+.s-slop{color:#4a275a}
 .st-unchanged{color:var(--dim)}.st-analysed{color:var(--green)}.st-paused,.st-error{color:var(--bad)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
-.ghost{background:#241a0f;border:1px solid var(--line);color:var(--dim);border-radius:5px;padding:2px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
-.ghost[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#2c2013}
+.ghost{background:#f0f0ef;border:1px solid var(--line);color:var(--dim);border-radius:5px;padding:2px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
+.ghost[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#eeedec}
 </style>
 <header><h1>Software mechanic</h1>
   

@@ -11,13 +11,17 @@ export const LOW = Q.get('q') === 'low' || (Q.get('q') !== 'high' && (innerWidth
 export const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const POLL_MS = 2500;
 
+// Daylight colours: every kind of thing has its own hue, and every agent its own.
 export const C = {
-  gold: 0xe0b252, green: 0x7cc47f, red: 0xe0654f, blue: 0x7fb3d5, amber: 0xf0a23a, grey: 0x8a8070,
-  villager: 0x7fb3d5, foreman: 0xe0b252, delegate: 0xd98b5f, steward: 0xc48bd9, leader: 0xf1e6d4,
-  Prudence: 0x5fb3a1, Growth: 0x8bc34a, Ledger: 0xd4a94a, chief: 0xa78bfa, herald: 0xe0654f,
+  gold: 0xff9f0a, green: 0x34c759, red: 0xff3b30, blue: 0x0a84ff, amber: 0xff9500, grey: 0xaeaeb2, pink: 0xff2d55,
+  villager: 0x0a84ff, foreman: 0xff9500, delegate: 0xff2d55, steward: 0xaf52de, leader: 0x5856d6,
+  Prudence: 0x30b0c7, Growth: 0x34c759, Ledger: 0xffcc00, chief: 0xaf52de, herald: 0xff3b30,
 };
 export const css = (hex) => '#' + hex.toString(16).padStart(6, '0');
 export const roleColor = (role) => C[role] ?? C.villager;
+// An agent keeps one colour everywhere: its body, its dot in the feed, its bubbles.
+const HUES = [0x0a84ff, 0xff9500, 0x34c759, 0xff2d55, 0xaf52de, 0x30b0c7, 0x5856d6, 0xffcc00, 0xff6482, 0x64d2ff];
+export const agentColor = (uid) => { let h = 0; for (const ch of String(uid)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return HUES[h % HUES.length]; };
 // The engine still names ranks after the old settlement; an agency says it this way.
 const ROLE = { villager: 'associate', foreman: 'lead', delegate: 'manager', steward: 'partner', leader: 'principal' };
 export const roleName = (role) => ROLE[role] || role;
@@ -37,7 +41,7 @@ for (const opts of [{}, { forceWebGL: true }]) {
     await renderer.init();
     renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.25 : 1.75));
     renderer.setSize(innerWidth, innerHeight);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = !LOW;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     $('stage').appendChild(renderer.domElement);
@@ -67,7 +71,7 @@ export function box(w, h, d, color, x, y, z, o) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === 'number' ? mat(color, o) : color);
   m.position.set(x, y, z); m.castShadow = !LOW; m.receiveShadow = true; scene.add(m); return m;
 }
-export function textTexture(lines, { w = 512, h = 128, size = 44, color = '#f1e6d4', bg = null } = {}) {
+export function textTexture(lines, { w = 512, h = 128, size = 44, color = '#1d1d1f', bg = null } = {}) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
   if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
@@ -75,12 +79,12 @@ export function textTexture(lines, { w = 512, h = 128, size = 44, color = '#f1e6
   const arr = Array.isArray(lines) ? lines : [lines];
   arr.forEach((ln, i) => {
     const s = typeof ln === 'object' ? ln : { t: ln };
-    g.font = `${s.bold ? 600 : 400} ${s.size || size}px ui-monospace, Menlo, monospace`;
+    g.font = `${s.bold ? 600 : 500} ${s.size || size}px -apple-system, BlinkMacSystemFont, "Helvetica Neue", Inter, system-ui, sans-serif`;
     g.fillStyle = s.color || color; g.fillText(s.t, w / 2, (h / (arr.length + 1)) * (i + 1));
   });
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
-export function floorLabel(text, x, z, w = 8, rotY = 0, color = 'rgba(241,230,212,.55)') {
+export function floorLabel(text, x, z, w = 8, rotY = 0, color = 'rgba(60,60,67,.45)') {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4),
     new THREE.MeshBasicMaterial({ map: textTexture(text, { color }), transparent: true, depthWrite: false }));
   m.rotation.set(-Math.PI / 2, 0, rotY); m.position.set(x, 0.03, z); scene.add(m); return m;
@@ -143,7 +147,7 @@ export function say(getPos, text, { kind = '', cls = '', wire = '', enc = false,
   bubbles.filter((b) => b.getPos === getPos).forEach((b) => (b.until = 0));
   const el = document.createElement('div'); el.className = 'bubble ' + cls;
   if (kind) el.appendChild(Object.assign(document.createElement('span'), { className: 'k', textContent: kind }));
-  if (wire) el.appendChild(Object.assign(document.createElement('span'), { className: 'w', textContent: (enc ? '🔒 ' : '') + clip(wire, 90) }));
+  if (wire) el.appendChild(Object.assign(document.createElement('span'), { className: 'w', textContent: (enc ? 'sealed · ' : '') + clip(wire, 90) }));
   el.appendChild(document.createTextNode(clip(text, 150)));
   $('labels').appendChild(el);
   bubbles.push({ getPos, el, lift, until: performance.now() + ms });
@@ -272,7 +276,7 @@ export const isFirst = () => first;
 export function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function colorOf(id) {
   if (id === 'chief') return C.chief; if (id === 'you' || id === 'board') return C.gold; if (C[id]) return C[id];
-  const a = D && D.agents.find((x) => x.uid === id); return a ? roleColor(a.role) : C.grey;
+  const a = D && D.agents.find((x) => x.uid === id); return a ? agentColor(a.uid) : C.grey;
 }
 const whoName = (id) => (id === 'chief' ? 'Chief Governor' : id === 'you' ? 'You' : id === 'board' ? 'Board' : id === 'all' ? 'everyone' : id);
 // ── the 2D office: the same live data, for a browser that cannot draw 3D ─────
@@ -337,7 +341,7 @@ function renderPanel(d) {
     w.appendChild(el('span', 'tag', f.kind));
     if (f.kind === 'talk') w.appendChild(el('span', 'tag ' + (f.heard ? 'ok' : ''), f.heard ? 'acted on' : 'not acted on'));
     w.append(' ' + ago(f.ts)); it.appendChild(w);
-    if (f.wire) it.appendChild(el('div', 'wire', (f.enc ? '🔒 ' : '') + f.wire + (f.lang ? `  [${f.lang}]` : '')));
+    if (f.wire) it.appendChild(el('div', 'wire', (f.enc ? 'sealed · ' : '') + f.wire + (f.lang ? `  [${f.lang}]` : '')));
     it.appendChild(el('div', 'txt', f.body));
     if (f.wire && f.tok_plain) it.appendChild(el('div', 'meta', `${f.tok_wire} tokens instead of ${f.tok_plain}` + (f.lang_why ? ` · ${f.lang_why}` : '')));
     feed.appendChild(it);
