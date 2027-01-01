@@ -22,11 +22,11 @@ function face(uid, lg) {
 }
 
 // A brief moves through five stages. Which one it is on is the whole story of the tile.
-const STAGES = ['Brief', 'Draft', 'Review', 'You', 'Sent'];
+const STAGES = ['Brief', 'Draft', 'Review', 'You', 'Approved'];
 const stageOf = (s) => ({ open: 0, drafting: 1, 'in progress': 1, 'in review': 2, ready: 3, accepted: 4, delivered: 4, rejected: 4 }[s] ?? 0);
 const STATE = {
   open: 'Waiting for a writer', drafting: 'Being written', 'in progress': 'Being written', 'in review': 'Being checked',
-  ready: 'Waits for you', accepted: 'Delivered', delivered: 'Delivered', rejected: 'Returned by you',
+  ready: 'Waits for you', accepted: 'Approved', delivered: 'Approved', rejected: 'Sent back by you',
 };
 function stages(status, names) {
   const w = el('div'); const bar = el('div', 'stages st-' + (status === 'delivered' ? 'accepted' : status));
@@ -41,7 +41,7 @@ let D = null, sheetFor = null, lastSig = '';
 async function poll() {
   try {
     const r = await fetch('/api/v2/office', { cache: 'no-store' });
-    if (r.ok) { D = await r.json(); render(); }
+    if (r.ok) { D = await r.json(); await pollOwn(); render(); }
   } catch (_) { /* the next poll tries again */ }
 }
 const gateByBrief = () => new Map((D.gate || []).filter((g) => g.brief_id).map((g) => [g.brief_id, g]));
@@ -50,7 +50,7 @@ const jobs = () => (D.jobs && D.jobs.items) || [];
 // ── the page ──────────────────────────────────────────────────────────────
 const TABS = ['work', 'team', 'clients', 'apps'];
 const tab = () => { const t = location.hash.slice(1); return TABS.includes(t) ? t : 'work'; };
-addEventListener('hashchange', () => { lastSig = ''; render(); scrollTo(0, 0); });
+addEventListener('hashchange', async () => { lastSig = ''; await pollOwn(); render(); scrollTo(0, 0); });
 
 function render() {
   if (!D) return;
@@ -62,7 +62,7 @@ function render() {
   document.title = (n ? `(${n}) ` : '') + { work: 'Work', team: 'Team', clients: 'Clients', apps: 'Apps' }[t] + ' — Phoenix';
   renderGoal();
   // Rebuild the tiles only when something they show changed, so a hover or focus is not lost every poll.
-  const sig = t + JSON.stringify([jobs(), D.gate.map((g) => g.unit_id), D.agents, D.workshop, D.memory.count, D.decisions.slice(0, 3).map((x) => x.id)]);
+  const sig = t + JSON.stringify([OWN && OWN.status, OWN && OWN.j.briefs, jobs(), D.gate.map((g) => g.unit_id), D.agents, D.workshop, D.memory.count, D.decisions.slice(0, 3).map((x) => x.id)]);
   if (sig !== lastSig) {
     lastSig = sig; const v = $('view'); v.replaceChildren();
     ({ work: renderWork, team: renderTeam, clients: renderClients, apps: renderApps })[t](v);
@@ -76,7 +76,7 @@ function renderGoal() {
   const waiting = (D.gate || []).length, moving = jobs().filter((j) => stageOf(j.status) < 3).length;
   const left = el('div'); left.append(el('div', 'eyebrow', 'The goal'), el('h1', '', D.vision.name));
   const nums = el('div', 'nums');
-  for (const [cls, v, l] of [['you', waiting, 'wait for you'], ['prog', moving, 'in progress'], ['done', J.accepted, 'delivered']]) {
+  for (const [cls, v, l] of [['you', waiting, 'wait for you'], ['prog', moving, 'in progress'], ['done', J.accepted, 'approved']]) {
     const x = el('div', 'num ' + cls); x.append(el('b', '', fmt(v)), el('span', '', l)); nums.appendChild(x);
   }
   const tr = el('div', 'track'), i = el('i'); i.style.width = Math.max(0, Math.min(100, D.vision.progress || 0)) + '%'; tr.appendChild(i);
@@ -117,7 +117,7 @@ function renderWork(v) {
   const all = jobs().slice().reverse();
   const mine = all.filter((j) => j.status === 'ready'), moving = all.filter((j) => stageOf(j.status) < 3), done = all.filter((j) => stageOf(j.status) === 4);
   const other = (D.gate || []).filter((g) => !g.brief_id);
-  const g1 = section(v, 'Needs you', mine.length + other.length, '#ff9500', mine.length + other.length ? 'Read the draft, then send it to the client or send it back.' : null);
+  const g1 = section(v, 'Needs you', mine.length + other.length, '#ff9500', mine.length + other.length ? 'Read the draft, then approve it or send it back for another draft.' : null);
   mine.forEach((j) => g1.appendChild(briefTile(j))); other.forEach((g) => g1.appendChild(decisionTile(g)));
   if (!mine.length && !other.length) g1.appendChild(el('div', 'empty', 'Nothing waits for you. The team carries on.'));
   const g2 = section(v, 'In progress', moving.length, '#0a84ff');
@@ -125,7 +125,7 @@ function renderWork(v) {
   if (!moving.length) g2.appendChild(el('div', 'empty', 'No brief is being written right now.'));
   const g3 = section(v, 'Done', done.length, '#34c759');
   done.forEach((j) => g3.appendChild(briefTile(j)));
-  if (!done.length) g3.appendChild(el('div', 'empty', 'Nothing delivered yet. A brief is done when you send it.'));
+  if (!done.length) g3.appendChild(el('div', 'empty', 'Nothing approved yet. A brief is done when you approve it.'));
 }
 
 // ── Team: every agent as a tile ───────────────────────────────────────────
@@ -158,22 +158,128 @@ function renderTeam(v) {
   s.appendChild(ls); v.appendChild(s);
 }
 
-// ── Clients: who the work is for ──────────────────────────────────────────
+// ── Clients: your own (private, with the console token) and everyone the team wrote for ──
+const tok = () => { try { return localStorage.getItem('ctok') || ''; } catch (_) { return ''; } };
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Console-Token': tok() }, body: JSON.stringify(body) }
+    : { headers: { 'X-Console-Token': tok() }, cache: 'no-store' });
+  return { status: r.status, j: await r.json().catch(() => ({})) };
+}
+let OWN = null;                                      // the last /api/v2/clients answer
+async function pollOwn() {
+  if (tab() !== 'clients' && !(sheetFor && sheetFor.type === 'own')) return;
+  if (!tok()) { OWN = { status: 401, j: {} }; return; }
+  try { OWN = await api('/api/v2/clients'); } catch (_) { OWN = { status: 0, j: {} }; }
+}
+const OWN_STATE = { open: 'Waiting for a writer', drafting: 'Being written', 'in review': 'Being checked', ready: 'Waits for you', delivered: 'Approved, ready to copy', rejected: 'Failed its checks 3 times' };
+function ownTile(b) {
+  const t = el('button', 'tile' + (b.status === 'ready' ? ' you' : ''));
+  t.addEventListener('click', () => openSheet({ type: 'own', id: b.id }));
+  t.append(el('span', 'kind k-' + (b.kind || 'post'), KIND[b.kind] || 'Brief'), el('h3', '', clip(b.topic, 70)), el('div', 'client', b.client));
+  t.appendChild(stages(b.status));
+  const foot = el('div', 'foot'), st = el('div', 'state'); st.appendChild(el('b', '', OWN_STATE[b.status] || b.status));
+  const fs = el('div', 'faces'); for (const u of [b.writer, b.reviewer]) if (u) fs.appendChild(face(u));
+  foot.append(st, fs); t.appendChild(foot); return t;
+}
+function tokenForm(after) {
+  const f = el('form', 'empty'); f.appendChild(el('div', '', 'Your own clients are private. Paste this server’s console token to see and add them.'));
+  const inp = el('input', 'tok'); inp.type = 'password'; inp.placeholder = 'Console token'; inp.required = true;
+  const go = el('button', 'btn go', 'Open'); go.type = 'submit'; go.style.marginTop = '12px';
+  f.append(inp, go);
+  f.addEventListener('submit', async (e) => { e.preventDefault(); try { localStorage.setItem('ctok', inp.value.trim()); } catch (_) {} await pollOwn(); lastSig = ''; after(); });
+  return f;
+}
 function renderClients(v) {
+  // yours first: this is where a real client's brief goes in
+  const s = el('section', 'sec'), h = el('h2'); h.append('Your clients');
+  const add = el('button', 'btn go', 'New brief'); add.style.cssText = 'flex:none;margin-left:auto;padding:8px 16px;font-size:14px;border-radius:980px';
+  add.addEventListener('click', () => openSheet({ type: 'newbrief' }));
+  s.appendChild(h); v.appendChild(s);
+  const O = OWN;
+  if (!O) s.appendChild(el('div', 'empty', 'Loading…'));
+  else if (O.status === 403) s.appendChild(el('div', 'empty', O.j.error || 'Adding your own clients is off on this server.'));
+  else if (O.status === 401 || !tok()) s.appendChild(tokenForm(render));
+  else if (O.status !== 200) s.appendChild(el('div', 'empty', O.j.error || 'The server did not answer. Trying again…'));
+  else {
+    h.appendChild(add);
+    s.appendChild(el('p', 'lead', 'Only you see these. Visitors see “a private client”. Phoenix sends nothing to your client: you copy the approved text and send it yourself.'));
+    const g = el('div', 'grid'); s.appendChild(g);
+    O.j.briefs.slice().reverse().forEach((b) => g.appendChild(ownTile(b)));
+    if (!O.j.briefs.length) g.appendChild(el('div', 'empty', 'No briefs yet. Press New brief to give the team its first one.'));
+    const sw = el('label', 'note'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!O.j.samples;
+    sw.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:16px'; sw.append(cb, 'Keep sample clients sending briefs');
+    cb.addEventListener('change', async () => {
+      const { status, j } = await api('/api/v2/samples', { on: cb.checked });
+      toast(status === 200 ? (j.samples ? 'Sample briefs are on.' : 'Sample briefs are off. The team works only for your clients.') : 'Not changed: ' + (j.error || status));
+    });
+    s.appendChild(sw);
+  }
+  // everyone the team has written for, from the public feed
   const by = new Map();
   for (const j of jobs()) { const c = by.get(j.client) || { name: j.client, items: [] }; c.items.push(j); by.set(j.client, c); }
-  const g = section(v, 'Clients', by.size, null, 'Each client and the work the team has done for them.');
+  const g = section(v, 'All clients', by.size, null, 'Each client and the work the team has done for them.');
   for (const c of by.values()) {
     const b = el('button', 'tile'); b.addEventListener('click', () => openSheet({ type: 'client', id: c.name }));
-    const sent = c.items.filter((j) => stageOf(j.status) === 4 && j.status !== 'rejected').length;
+    const done = c.items.filter((j) => stageOf(j.status) === 4 && j.status !== 'rejected').length;
     b.append(el('span', 'kind k-app', `${c.items.length} brief${c.items.length > 1 ? 's' : ''}`), el('h3', '', c.name));
-    const kinds = [...new Set(c.items.map((j) => KIND[j.kind] || j.kind))].join(', ');
-    b.appendChild(el('div', 'client', kinds));
-    const foot = el('div', 'foot'), st = el('div', 'state'); st.append(el('b', '', `${sent} delivered`), ` · ${c.items.length - sent} open`);
+    b.appendChild(el('div', 'client', [...new Set(c.items.map((j) => KIND[j.kind] || j.kind))].join(', ')));
+    const foot = el('div', 'foot'), st = el('div', 'state'); st.append(el('b', '', `${done} approved`), ` · ${c.items.length - done} open`);
     const fs = el('div', 'faces'); [...new Set(c.items.map((j) => j.agent).filter(Boolean))].slice(0, 4).forEach((u) => fs.appendChild(face(u)));
     foot.append(st, fs); b.appendChild(foot); g.appendChild(b);
   }
   if (!by.size) g.appendChild(el('div', 'empty', 'No clients yet.'));
+}
+function sheetOwn(body, id) {
+  const b = OWN && OWN.status === 200 && OWN.j.briefs.find((x) => x.id === id);
+  if (!b) { body.append(el('h2', '', 'Brief ' + id), el('div', 'sub', 'Loading…')); return; }
+  body.appendChild(el('span', 'kind k-' + (b.kind || 'post'), KIND[b.kind] || 'Brief'));
+  body.append(el('h2', '', b.topic), el('div', 'sub', `${b.client} · only you see this`));
+  body.appendChild(stages(b.status, true));
+  if (b.writer) { const w = el('div', 'who'); w.style.marginTop = '24px';
+    for (const [u, r] of [[b.writer, 'Writer'], [b.reviewer, 'Checker']]) if (u) { const p = el('div', 'person'), t = el('div'); t.append(u, el('small', '', r)); p.append(face(u), t); w.appendChild(p); }
+    body.appendChild(w); }
+  if (b.draft && ['ready', 'delivered', 'rejected'].includes(b.status)) {
+    body.appendChild(el('h3', '', 'The draft'));
+    if (b.source === 'template') body.appendChild(el('div', 'why', 'Filled in from the house template, not written by the model. Read it before you use it.'));
+    body.appendChild(el('pre', 'draft', b.draft));
+    const cp = el('button', 'btn', 'Copy text'); cp.style.cssText = 'margin-top:12px;flex:none;width:auto';
+    cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.draft); toast('Copied.'); } catch (_) { toast('Could not copy. Select the text and copy it by hand.'); } });
+    body.appendChild(cp);
+    body.appendChild(el('h3', '', `Checks · ${b.checks.filter((c) => c.ok).length} of ${b.checks.length} pass`));
+    const ul = el('ul', 'checks'); for (const c of b.checks) { const li = el('li', c.ok ? 'ok' : 'no'); li.append(c.name + ' ', el('span', '', c.detail)); ul.appendChild(li); }
+    body.appendChild(ul);
+  } else if (b.note && b.status === 'drafting') body.appendChild(el('div', 'why', 'Fixing: ' + b.note));
+  body.appendChild(el('h3', '', 'What the agents said'));
+  messages(body, D.feed.filter((f) => mentions(id).test(f.body)).slice().reverse().slice(0, 10));
+  if (b.status === 'ready') body.appendChild(actions('brief-' + b.id, 'Phoenix does not send anything to the client. Approving records the brief as done and pays the writer; you copy the text yourself.'));
+}
+let draftForm = null;                                // keep what you typed if the sheet closes
+function sheetNew(body) {
+  body.append(el('h2', '', 'New brief'), el('div', 'sub', 'The team writes it, a colleague checks it, and it comes back to you to approve.'));
+  if (draftForm) { body.appendChild(draftForm); return; }
+  const f = el('form', 'nform');
+  const field = (name, label, ph, max, req) => { const l = el('label', '', label), i = el('input'); i.name = name; i.placeholder = ph; i.maxLength = max; i.required = !!req; l.appendChild(i); f.appendChild(l); };
+  field('client', 'Client name', 'Rosa’s Flowers', 80, true);
+  field('about', 'What they do', 'A flower shop in Kampala', 200);
+  field('audience', 'Who it is for', 'people buying a gift', 100);
+  const kl = el('label', '', 'What to write'), k = el('select'); k.name = 'kind';
+  for (const [val, t] of [['email', 'Email (25–60 words)'], ['post', 'Social post (12–45 words)'], ['landing', 'Landing page (40–110 words)']]) { const o = el('option', '', t); o.value = val; k.appendChild(o); }
+  kl.appendChild(k); f.appendChild(kl);
+  field('topic', 'Topic', 'Valentine’s Day bouquets', 120, true);
+  field('must', 'Words it must include (commas, up to 5)', 'bouquet, order by Friday', 220);
+  const out = el('div', 'note'); out.setAttribute('aria-live', 'polite');
+  const go = el('button', 'btn go', 'Give it to the team'); go.type = 'submit';
+  f.append(go, out);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault(); if (go.disabled) return; go.disabled = true; out.textContent = 'Sending…';
+    try {
+      const { status, j } = await api('/api/v2/client', Object.fromEntries(new FormData(f)));
+      if (status === 200 && j.ok) { f.reset(); toast(`Brief ${j.id} added. An agent picks it up on the next turn.`); closeSheet(); await pollOwn(); lastSig = ''; render(); }
+      else out.textContent = 'Not added: ' + (j.error || status) + '. What you typed is kept.';
+    } catch (_) { out.textContent = 'Not added: the server did not answer. What you typed is kept.'; }
+    go.disabled = false;
+  });
+  draftForm = f; body.appendChild(f);
 }
 
 // ── Apps: what the agents built ───────────────────────────────────────────
@@ -203,12 +309,14 @@ function refreshSheet() {
   const p = sheetFor, body = $('sheetBody');
   let sig = JSON.stringify(p);
   if (p.type === 'brief') sig += JSON.stringify(jobs().find((j) => j.id === p.id));
+  else if (p.type === 'own') sig += JSON.stringify(OWN && OWN.j.briefs && OWN.j.briefs.find((x) => x.id === p.id));
+  else if (p.type === 'newbrief') sig += 'n';
   else if (p.type === 'agent') sig += JSON.stringify(D.agents.find((a) => a.uid === p.id)) + (D.careers[p.id] || []).length;
   else sig += jobs().length;
   sig += (D.gate || []).length;
   if (sig === sheetSig) return;                      // keep a press in flight and its result on screen
   sheetSig = sig; body.replaceChildren();
-  ({ brief: sheetBrief, agent: sheetAgent, client: sheetClient, gate: sheetGate })[p.type](body, p.id);
+  ({ brief: sheetBrief, agent: sheetAgent, client: sheetClient, gate: sheetGate, own: sheetOwn, newbrief: sheetNew })[p.type](body, p.id);
 }
 const mentions = (id) => new RegExp(`\\bbrief ${id}\\b`);
 
@@ -244,7 +352,7 @@ function sheetBrief(body, id) {
   body.appendChild(w);
   if (g && g.draft) {
     body.appendChild(el('h3', '', 'The draft'));
-    if (g.source === 'template') body.appendChild(el('div', 'why', 'Filled in from the house template, not written by the model. Read it before you send it.'));
+    if (g.source === 'template') body.appendChild(el('div', 'why', 'Filled in from the house template, not written by the model. Read it before you approve it.'));
     body.appendChild(el('pre', 'draft', g.draft));
     body.appendChild(el('h3', '', `Checks · ${(g.checks || []).filter((c) => c.ok).length} of ${(g.checks || []).length} pass`));
     const ul = el('ul', 'checks'); for (const c of g.checks || []) { const li = el('li', c.ok ? 'ok' : 'no'); li.append(c.name + ' ', el('span', '', c.detail)); ul.appendChild(li); }
@@ -254,7 +362,7 @@ function sheetBrief(body, id) {
   reasons(body, D.decisions.filter((x) => mentions(id).test(x.decision + ' ' + x.why) || (j.client && String(x.why).includes(j.client))).slice(0, 6));
   body.appendChild(el('h3', '', 'What the agents said'));
   messages(body, D.feed.filter((f) => mentions(id).test(f.body)).slice().reverse().slice(0, 12));
-  if (g) body.appendChild(actions(g.unit_id, 'Approving records the delivery and pays the writer. Nothing is sent outside Phoenix yet.'));
+  if (g) body.appendChild(actions(g.unit_id, 'Phoenix does not send anything to the client. Approving records the brief as done and pays the writer; you copy the text to your client yourself.'));
 }
 function sheetGate(body, uid) {
   const g = (D.gate || []).find((x) => x.unit_id === uid);
@@ -291,7 +399,7 @@ function sheetClient(body, name) {
 function actions(uid, noteText) {
   const wrap = el('div', 'act'), btns = el('div', 'btns'), out = el('div', 'note'); out.setAttribute('aria-live', 'polite');
   const brief = /^brief-(\d+)$/.exec(uid);
-  const yes = el('button', 'btn go', brief ? 'Approve and send' : 'Approve'), no = el('button', 'btn stop', brief ? 'Send back' : 'Reject');
+  const yes = el('button', 'btn go', 'Approve'), no = el('button', 'btn stop', brief ? 'Send back' : 'Reject');
   const send = async (decision) => {
     if (btns.dataset.busy) return; btns.dataset.busy = '1'; yes.disabled = no.disabled = true; out.textContent = 'Sending…';
     try {
@@ -304,7 +412,7 @@ function actions(uid, noteText) {
       }
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok !== false) {
-        out.textContent = decision === 'approve' ? (brief ? 'Approved. The delivery is recorded and the writer is paid.' : 'Approved.') : (brief ? 'Sent back for another draft.' : 'Rejected.');
+        out.textContent = decision === 'approve' ? (brief ? 'Approved, ready to copy. The writer is paid.' : 'Approved.') : (brief ? 'Sent back for another draft.' : 'Rejected.');
         toast(out.textContent); setTimeout(poll, 300);
       } else { out.textContent = `Not done: ${j.error || 'the engine refused (' + r.status + ')'}.`; }
     } catch (_) { out.textContent = 'Not done: the server did not answer. Try again in a moment.'; }

@@ -158,6 +158,12 @@ pre.draft{white-space:pre-wrap;margin:0;font:16px/1.55 var(--sans);background:va
 .btn.go{background:var(--blue);color:#fff}.btn.go:hover{background:#0062c4}
 .btn.stop{background:#fdeaea;color:var(--red)}.btn.stop:hover{background:#fbdcdc}
 .btn:disabled{opacity:.5;cursor:default}
+/* the new-brief form */
+.nform{display:flex;flex-direction:column;gap:16px}
+.nform label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:var(--dim)}
+.nform input,.nform select{padding:12px 14px;border:1px solid #d2d2d7;border-radius:12px;font:16px var(--sans);color:var(--ink);background:#fff}
+.nform input:focus,.nform select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.15)}
+.sec>h2 .btn{flex:none}
 input.tok{width:100%;margin-top:8px;padding:12px 14px;border:1px solid #d2d2d7;border-radius:12px;font:inherit}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;padding:12px 20px;border-radius:14px;background:var(--ink);color:#fff;font-size:14px;font-weight:500;box-shadow:var(--shadow-up)}
 
