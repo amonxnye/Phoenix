@@ -434,6 +434,8 @@ function gateItem(g, where = 'card') {
   box.appendChild(el('div', 'txt', g.action));
   if (g.draft) {
     box.appendChild(el('div', 'note', `Written by ${g.writer}, reviewed by ${g.reviewer}`));
+    if (g.source === 'template') box.appendChild(el('div', 'why', 'Filled in from the house template, not written by the model. Read it before you send it.'));
+    else if (g.source === 'model') box.appendChild(el('div', 'note', 'Written by the model.'));
     box.appendChild(el('pre', 'draft', g.draft));
     const ul = el('ul', 'checks');
     for (const c of g.checks || []) ul.appendChild(el('li', c.ok ? 'ok' : 'no', `${c.ok ? '✓' : '✗'} ${c.name}: ${c.detail}`));
