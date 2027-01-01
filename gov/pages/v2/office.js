@@ -101,7 +101,7 @@ export function createOffice() {
   for (let i = 0; i < 3; i++) { const z = -1 + i * 3.6; const b = box(3.2, 0.1, 1.4, 0x55606a, 18.5, 0.95, z); box(3.0, 0.9, 1.2, 0x3a4048, 18.5, 0.45, z); b.userData.pick = { type: 'workshop' }; benches.push(V3(18.5, 1.0, z)); }
   const appMeshes = [], appSeen = new Map();
   const wsEmpty = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshBasicMaterial({ map: textTexture('No apps yet', { color: 'rgba(241,230,212,.45)' }), transparent: true, depthWrite: false }));
-  wsEmpty.rotation.x = -Math.PI / 2; wsEmpty.position.set(17.5, 0.04, 4.4); scene.add(wsEmpty);
+  wsEmpty.rotation.x = -Math.PI / 2; wsEmpty.position.set(17.5, 0.04, 6.2); scene.add(wsEmpty);
 
   // your desk
   const gdesk = box(6, 1.1, 1.2, 0x5a3b2c, 0, 0.55, 12.6); box(6.2, 0.08, 1.4, 0x8a6a4a, 0, 1.12, 12.6); gdesk.userData.pick = { type: 'gate' };
