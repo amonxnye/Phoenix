@@ -17,8 +17,20 @@ anything, and what. If it does, one app goes through a fixed path:
 - Limits: builds per day, a cool-down per agent, and a cap on live apps. Nothing
   here is irreversible, so there is no human gate; a human can remove any app.
 
+Value matrix. Every app is scored from what happened to it, never from an opinion:
+
+    people     — distinct visitors who opened it (one per visitor per day)
+    agents     — distinct OTHER agents who chose to use it when offered the studio
+    builds_on  — apps by other agents built on top of it (its code was their start)
+    value      = people + AGENT_WEIGHT * agents + BUILD_WEIGHT * builds_on
+
+The builder is credited in the economy for each new agent user and each build on
+its app, so an app others use earns more than an app nobody opens. Self-use counts
+nowhere. An agent's "use" is the purpose it states for the app: agents read apps,
+they do not run them, and the record says so.
+
 ``workshop()`` is the read model for the 2.0 office (gov/v2): newest first,
-{id, agent, title, status, ts, url}.
+{id, agent, title, status, ts, url, value}.
 """
 
 import json
@@ -39,6 +51,7 @@ sys.path.insert(0, HERE)
 import anchor                                    # noqa: E402
 import brain                                     # noqa: E402
 import workspace                                 # noqa: E402
+import economy                                   # noqa: E402
 
 ENABLED = os.environ.get("STUDIO", "1").strip() != "0"
 EVERY_TURNS = int(os.environ.get("STUDIO_EVERY_TURNS", "100"))   # how often an agent is offered the studio
@@ -49,6 +62,11 @@ MAX_BYTES = 150_000                              # one page, not a bundle
 BUILD_TIMEOUT_S = 240                            # model time for one whole build
 STATUSES = ("idea", "building", "testing", "done", "failed", "removed")
 OPEN = ("idea", "building", "testing")
+AGENT_WEIGHT = 3                                 # one other agent using it = 3 people
+BUILD_WEIGHT = 5                                 # one app built on it = 5 people
+USE_CREDIT = 30                                  # builder's contribution per new agent user
+BUILD_CREDIT = 60                                # ...and per app another agent built on it
+SHELF_SHOWN = 8                                  # apps an agent sees when offered the studio
 
 CHAT = None                                      # replaceable: (messages, max_tokens, purpose) -> str
 
@@ -84,6 +102,13 @@ def init() -> None:
                   "id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT, title TEXT, idea TEXT, "
                   "status TEXT, created REAL, ts REAL, note TEXT DEFAULT '', "
                   "size INT DEFAULT 0, checks TEXT DEFAULT '[]')")
+        cols = [r[1] for r in c.execute("PRAGMA table_info(apps)").fetchall()]
+        if "builds_on" not in cols:
+            c.execute("ALTER TABLE apps ADD COLUMN builds_on INT DEFAULT 0")
+        # kind: 'view' (a person opened it) | 'agent' (an agent used it) | 'build' (built on it)
+        c.execute("CREATE TABLE IF NOT EXISTS uses(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                  "app_id INT, kind TEXT, who TEXT, detail TEXT DEFAULT '', day TEXT, ts REAL, "
+                  "UNIQUE(app_id, kind, who, day))")
         c.execute("CREATE TABLE IF NOT EXISTS offers(agent TEXT PRIMARY KEY, ts REAL, "
                   "answer TEXT DEFAULT '')")
         # A build runs in one thread of one process. A restart ends it, so an app left
@@ -109,38 +134,132 @@ def _set(app_id: int, **f) -> None:
 
 
 def _row(r) -> dict:
-    i, agent, title, idea, status, created, ts, note, size, checks = r
+    i, agent, title, idea, status, created, ts, note, size, checks, builds_on = r
     return {"id": i, "agent": agent, "title": title, "idea": idea, "status": status,
             "created": created, "ts": ts, "note": note, "size": size,
-            "checks": json.loads(checks or "[]"),
+            "checks": json.loads(checks or "[]"), "builds_on": builds_on or 0,
             "url": f"/apps/{i}/" if status == "done" else ""}
 
 
 def apps(limit: int = 50, include_removed: bool = False) -> list[dict]:
     c = _conn()
     try:
-        q = ("SELECT id, agent, title, idea, status, created, ts, note, size, checks FROM apps"
+        q = ("SELECT id, agent, title, idea, status, created, ts, note, size, checks, builds_on FROM apps"
              + ("" if include_removed else " WHERE status!='removed'")
              + " ORDER BY ts DESC LIMIT ?")
-        return [_row(r) for r in c.execute(q, (int(limit),)).fetchall()]
+        rows = [_row(r) for r in c.execute(q, (int(limit),)).fetchall()]
     finally:
         c.close()
+    vals = values([r["id"] for r in rows])
+    for r in rows:
+        r["value"] = vals.get(r["id"], _EMPTY_VALUE)
+    return rows
 
 
 def get(app_id: int) -> dict | None:
     c = _conn()
     try:
-        r = c.execute("SELECT id, agent, title, idea, status, created, ts, note, size, checks "
-                      "FROM apps WHERE id=?", (int(app_id),)).fetchone()
+        r = c.execute("SELECT id, agent, title, idea, status, created, ts, note, size, checks, "
+                      "builds_on FROM apps WHERE id=?", (int(app_id),)).fetchone()
         return _row(r) if r else None
     finally:
         c.close()
 
 
 def workshop(limit: int = 20) -> list[dict]:
-    """The office's read model (agreed with the 2.0 view): newest first."""
+    """The office's read model (agreed with the 2.0 view): newest first. `value` is
+    the app's score from the value matrix (0 until someone uses it)."""
     return [{"id": a["id"], "agent": a["agent"], "title": a["title"], "status": a["status"],
-             "ts": a["ts"], "url": a["url"]} for a in apps(limit)]
+             "ts": a["ts"], "url": a["url"], "value": a["value"]["value"]} for a in apps(limit)]
+
+
+# ── the value matrix ──────────────────────────────────────────────────────────
+
+_EMPTY_VALUE = {"people": 0, "views": 0, "agents": 0, "agent_uses": 0, "builds_on": 0,
+                "value": 0, "used_by": [], "purposes": []}
+
+
+def _day(now: float | None = None) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(now or time.time()))
+
+
+def record_use(app_id: int, kind: str, who: str, detail: str = "",
+               now: float | None = None) -> bool:
+    """Record one use. Returns True if it was NEW (first of its kind for this user
+    today); repeats are ignored so a reload loop cannot inflate the score. The
+    builder's own uses are not recorded at all."""
+    if kind not in ("view", "agent", "build"):
+        raise ValueError(f"unknown use kind {kind!r}")
+    a = get(app_id)
+    if not a or a["status"] != "done" or (kind != "view" and who == a["agent"]):
+        return False
+    c = _conn()
+    try:
+        # an agent's or a build's use is counted once ever per user; a view once per day
+        day = _day(now) if kind == "view" else "-"
+        new = c.execute("INSERT OR IGNORE INTO uses(app_id, kind, who, detail, day, ts) "
+                        "VALUES(?,?,?,?,?,?)", (app_id, kind, who[:40], detail[:240], day,
+                                                now or time.time())).rowcount > 0
+        c.commit()
+    finally:
+        c.close()
+    if new and kind in ("agent", "build"):
+        got = USE_CREDIT if kind == "agent" else BUILD_CREDIT
+        try:
+            economy.enlist(a["agent"])
+            economy.credit(a["agent"], got)
+        except Exception:                        # noqa: BLE001 — a credit never blocks a use
+            pass
+        verb = "uses" if kind == "agent" else "built on"
+        anchor.record(-1, "studio", f"{who} {verb} app #{app_id} '{a['title']}' by "
+                                    f"{a['agent']} (+{got} contribution): {detail[:100]}")
+    return new
+
+
+def values(ids: list[int] | None = None) -> dict[int, dict]:
+    """The matrix: for each app, people, agents, builds on it, and the score."""
+    c = _conn()
+    try:
+        q = "SELECT app_id, kind, who, detail FROM uses"
+        args: list = []
+        if ids is not None:
+            if not ids:
+                return {}
+            q += f" WHERE app_id IN ({','.join('?' * len(ids))})"
+            args = list(ids)
+        rows = c.execute(q + " ORDER BY ts", args).fetchall()
+    finally:
+        c.close()
+    acc: dict[int, dict] = {}
+    for app_id, kind, who, detail in rows:
+        v = acc.setdefault(app_id, {"people": set(), "views": 0, "agents": set(),
+                                    "agent_uses": 0, "builds": set(), "purposes": []})
+        if kind == "view":
+            v["people"].add(who)
+            v["views"] += 1
+        elif kind == "agent":
+            v["agents"].add(who)
+            v["agent_uses"] += 1
+            if detail:
+                v["purposes"].append(f"{who}: {detail}")
+        else:
+            v["builds"].add(who)
+    out = {}
+    for app_id, v in acc.items():
+        people, agents, builds = len(v["people"]), len(v["agents"]), len(v["builds"])
+        out[app_id] = {"people": people, "views": v["views"], "agents": agents,
+                       "agent_uses": v["agent_uses"], "builds_on": builds,
+                       "value": people + AGENT_WEIGHT * agents + BUILD_WEIGHT * builds,
+                       "used_by": sorted(v["agents"] | v["builds"]),
+                       "purposes": v["purposes"][-5:]}
+    return out
+
+
+def shelf_for(agent: str, n: int = SHELF_SHOWN) -> list[dict]:
+    """The done apps an agent sees when offered the studio: others' apps, best first."""
+    rows = [a for a in apps(200) if a["status"] == "done" and a["agent"] != agent]
+    rows.sort(key=lambda a: (-a["value"]["value"], -a["ts"]))
+    return rows[:n]
 
 
 def summary() -> dict:
@@ -308,18 +427,28 @@ RULES = ("One self-contained HTML file: all CSS in <style>, all JavaScript in <s
 
 def offer(agent: str, context: str = "") -> dict:
     """Offer the studio to one agent. The agent chooses: build something, or not now."""
+    shelf = shelf_for(agent)
+    listing = "\n".join(f"  #{a['id']} '{a['title']}' by {a['agent']}: {a['idea']}" for a in shelf)
     prompt = (f"You are {agent}, an agent in Phoenix. {context}\n"
               "You have free time and a studio where you may build one small web app of your "
               "own choice: a tool, a toy, a visual, anything you think is worth making. You "
               "may also decline.\n" + RULES + "\n"
-              'Reply with JSON only: {"build": true, "title": "...", "idea": "one sentence"} '
-              'or {"build": false, "reason": "..."}')
+              + (f"Apps other agents already built:\n{listing}\n"
+                 "You may USE one of them instead, if it serves a real purpose for your work, "
+                 "or build a new app ON TOP of one (you get its code to start from).\n"
+                 if shelf else "") +
+              'Reply with JSON only, one of: {"build": true, "title": "...", "idea": "one sentence"'
+              + (', "builds_on": <app id or 0>' if shelf else "") + '} '
+              + ('or {"use": <app id>, "purpose": "what you use it for, one sentence"} ' if shelf else "")
+              + 'or {"build": false, "reason": "..."}')
     reply = _json_reply(_chat([{"role": "user", "content": prompt}], 300, "studio-idea"))
+    reply["_shelf"] = [a["id"] for a in shelf]
     c = _conn()
     try:
         c.execute("INSERT INTO offers(agent, ts, answer) VALUES(?,?,?) ON CONFLICT(agent) "
                   "DO UPDATE SET ts=excluded.ts, answer=excluded.answer",
-                  (agent, time.time(), json.dumps(reply)[:500]))
+                  (agent, time.time(), json.dumps({k: v for k, v in reply.items()
+                                                   if not k.startswith("_")})[:500]))
         c.commit()
     finally:
         c.close()
@@ -347,35 +476,57 @@ def _build(agent: str, context: str) -> dict:
         choice = offer(agent, context)
     except Exception as e:                       # noqa: BLE001
         return {"agent": agent, "did": "error", "reason": f"no answer: {str(e)[:160]}"}
+    shelf = choice.get("_shelf") or []
+    try:
+        use_id = int(choice.get("use") or 0)
+    except (TypeError, ValueError):
+        use_id = 0
+    if use_id and use_id in shelf:
+        purpose = re.sub(r"\s+", " ", str(choice.get("purpose") or ""))[:200]
+        new = record_use(use_id, "agent", agent, purpose)
+        u = get(use_id) or {}
+        if new:
+            anchor.msg_send("all", agent, f"I'm using {u.get('agent')}'s app '{u.get('title')}': "
+                                          f"{purpose}", to=u.get("agent", ""), intent="notify")
+        return {"agent": agent, "did": "used", "id": use_id, "purpose": purpose, "new": new}
     if not choice.get("build"):
         why = str(choice.get("reason") or "no reason given")[:160]
         anchor.record(-1, "studio", f"{agent} declined the studio: {why}")
         return {"agent": agent, "did": "declined", "reason": why}
     title = re.sub(r"\s+", " ", str(choice.get("title") or "untitled"))[:60]
     idea = re.sub(r"\s+", " ", str(choice.get("idea") or ""))[:240]
+    try:
+        base = int(choice.get("builds_on") or 0)
+    except (TypeError, ValueError):
+        base = 0
+    base = base if base in shelf else 0
 
     now = time.time()
     c = _conn()
     try:
-        app_id = c.execute("INSERT INTO apps(agent, title, idea, status, created, ts) "
-                           "VALUES(?,?,?,'idea',?,?)", (agent, title, idea, now, now)).lastrowid
+        app_id = c.execute("INSERT INTO apps(agent, title, idea, status, created, ts, builds_on) "
+                           "VALUES(?,?,?,'idea',?,?,?)",
+                           (agent, title, idea, now, now, base)).lastrowid
         c.commit()
     finally:
         c.close()
     try:
-        return _make(agent, app_id, title, idea)
+        return _make(agent, app_id, title, idea, base)
     except Exception as e:                       # noqa: BLE001 — never leave an app open
         _set(app_id, status="failed", note=f"build error: {type(e).__name__}: {str(e)[:140]}")
         raise
 
 
-def _make(agent: str, app_id: int, title: str, idea: str) -> dict:
+def _make(agent: str, app_id: int, title: str, idea: str, base: int = 0) -> dict:
     anchor.msg_send("all", agent, f"I'm building an app in the studio: {title}. {idea}",
                     intent="notify")
     anchor.record(-1, "studio", f"{agent} started app #{app_id}: {title}")
 
     _set(app_id, status="building")
+    start = app_html(base) if base else None
     ask = (f"You are {agent}. Build your app '{title}': {idea}\n{RULES}\n"
+           + (f"Start from app #{base}, which another agent built:\n{start[:40000]}\n"
+              if start else "") +
            "Reply with ONLY the complete HTML file, starting with <!doctype html>.")
     msgs = [{"role": "user", "content": ask}]
     html, lines, ok = "", [], False
@@ -409,6 +560,8 @@ def _make(agent: str, app_id: int, title: str, idea: str) -> dict:
     _set(app_id, status="done", checks=json.dumps(lines), size=len(html.encode("utf-8")))
     anchor.record(-1, "studio", f"{agent} finished app #{app_id}: {title}")
     anchor.career_add(agent, -1, "studio", f"built app #{app_id}: {title}")
+    if base:
+        record_use(base, "build", agent, f"app #{app_id}: {title}")
     anchor.msg_send("all", agent, f"My app '{title}' is ready: /apps/{app_id}/", intent="notify")
     return {"agent": agent, "did": "built", "id": app_id, "title": title, "checks": lines}
 

@@ -2069,6 +2069,10 @@ class Handler(BaseHTTPRequestHandler):
         html = studio.app_html(int(m.group(1))) if m else None
         if html is None:
             return self._send(404, json.dumps({"error": "no such app"}))
+        try:
+            studio.record_use(int(m.group(1)), "view", self._visitor())   # the value matrix
+        except Exception:                         # noqa: BLE001 — counting never blocks serving
+            pass
         payload = html.encode("utf-8")
         try:
             self.send_response(200)

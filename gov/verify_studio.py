@@ -58,8 +58,11 @@ def script(*replies):
 
 import anchor as _A                                # noqa: E402
 _A.init()
+import economy as _E                               # noqa: E402
+_E.init()
 ST.init()
 ST._INIT["done"] = True
+ST.DAILY_MAX = 100                                 # this suite builds more than a day's quota
 import brain as _B                                 # noqa: E402
 _MSG = _A.msg_send
 _B.available = lambda: True                        # the offer path needs "a brain"; CHAT is scripted
@@ -147,9 +150,51 @@ ST._LOCK.release()
 print("\n— the office read model —")
 w = ST.workshop()
 check("workshop() is newest first with the agreed keys",
-      w and set(w[0]) == {"id", "agent", "title", "status", "ts", "url"}
+      w and set(w[0]) == {"id", "agent", "title", "status", "ts", "url", "value"}
       and [x["ts"] for x in w] == sorted((x["ts"] for x in w), reverse=True))
 check("only done apps carry a url", all(bool(x["url"]) == (x["status"] == "done") for x in w))
+
+print("\n— the value matrix —")
+ST.CHAT, _ = script('{"build": true, "title": "Tally", "idea": "count things"}', GOOD)
+tally = ST.build("maker")["id"]
+T0 = time.time()
+ST.record_use(tally, "view", "visitor-a", now=T0)
+ST.record_use(tally, "view", "visitor-a", now=T0 + 60)
+ST.record_use(tally, "view", "visitor-b", now=T0)
+ST.record_use(tally, "view", "visitor-a", now=T0 + 86400)
+v = ST.values([tally])[tally]
+check("a person counts once a day; reloads do not inflate the score",
+      v["people"] == 2 and v["views"] == 3 and v["value"] == 2, json.dumps(v))
+check("the builder using its own app counts for nothing",
+      not ST.record_use(tally, "agent", "maker", "self") and ST.values([tally])[tally]["agents"] == 0)
+before = next((r["contribution"] for r in _E.roster() if r["agent"] == "maker"), 0)
+ST.CHAT, seen = script(f'{{"use": {tally}, "purpose": "count my wood trips"}}')
+r = ST.build("user-1")
+after = next(r2["contribution"] for r2 in _E.roster() if r2["agent"] == "maker")
+check("an agent offered the studio sees others' apps and may choose to use one",
+      r.get("did") == "used" and f"#{tally} 'Tally'" in seen[0][1], json.dumps(r)[:120])
+check("a new agent user earns the builder contribution",
+      after - before == ST.USE_CREDIT, f"{before} -> {after}")
+ST.AGENT_COOLDOWN_S, _cd = 0, ST.AGENT_COOLDOWN_S
+ST.CHAT, _ = script(f'{{"use": {tally}, "purpose": "again"}}')
+ST.build("user-1")
+check("the same agent using it again is counted once", ST.values([tally])[tally]["agents"] == 1
+      and next(r2["contribution"] for r2 in _E.roster() if r2["agent"] == "maker") == after)
+ST.AGENT_COOLDOWN_S = _cd
+ST.CHAT, _ = script('{"use": 99999, "purpose": "ghost"}')
+check("using an app that was not on the agent's shelf is not a use", ST.build("user-2").get("did") == "declined")
+ST.CHAT, seen = script(f'{{"build": true, "title": "Tally plus", "idea": "tally with totals", "builds_on": {tally}}}',
+                       GOOD.replace("Dice", "Tally plus"))
+r = ST.build("user-3")
+v = ST.values([tally])[tally]
+check("an agent may build on another's app: it gets the code, the parent gets the credit",
+      r.get("did") == "built" and "Start from app #" in seen[1][1] and GOOD in seen[1][1]
+      and (ST.get(r["id"]) or {}).get("builds_on") == tally and v["builds_on"] == 1)
+check("value = people + 3 x agents + 5 x built on",
+      v["value"] == v["people"] + ST.AGENT_WEIGHT * v["agents"] + ST.BUILD_WEIGHT * v["builds_on"] == 2 + 3 + 5,
+      json.dumps({k: v[k] for k in ("people", "agents", "builds_on", "value")}))
+check("the shelf an agent sees puts the most valued app first", ST.shelf_for("nobody")[0]["id"] == tally)
+check("workshop() carries each app's value", next(x for x in ST.workshop(50) if x["id"] == tally)["value"] == 10)
 
 print("\n— when agents are offered the studio —")
 check("an agent offered within its cool-down is not offered again",
@@ -169,11 +214,13 @@ from http.server import ThreadingHTTPServer       # noqa: E402
 srv = ThreadingHTTPServer(("127.0.0.1", 0), SC.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
-live = next(x["id"] for x in ST.apps() if x["status"] == "done")
+live = next(x["id"] for x in ST.apps() if x["status"] == "done"
+            and x["value"]["people"] == 0 and ST.app_html(x["id"]) == GOOD)
 with urllib.request.urlopen(f"{base}/apps/{live}/", timeout=10) as resp:
     csp = resp.headers.get("Content-Security-Policy", "")
     body = resp.read().decode()
 check("a done app is served at /apps/<id>/", body == GOOD)
+check("...and opening it counts one person in the matrix", ST.values([live]).get(live, {}).get("people") == 1)
 check("...with a CSP sandbox: opaque origin, no network, nothing loaded from outside",
       csp.startswith("sandbox allow-scripts") and "allow-same-origin" not in csp
       and "connect-src 'none'" in csp and "default-src 'none'" in csp, csp[:90])
@@ -189,6 +236,7 @@ with urllib.request.urlopen(f"{base}/api/apps", timeout=10) as resp:
 check("/api/apps lists the shelf and the limits", d["apps"] and d["studio"]["daily_max"] == ST.DAILY_MAX)
 with urllib.request.urlopen(f"{base}/apps", timeout=10) as resp:
     page = resp.read().decode()
+check("the /apps page shows the value matrix", "Value matrix" in page and "matrix(a)" in page)
 check("the /apps page is in the one nav and frames apps with sandbox=allow-scripts",
       'href="/apps"' in page and 'sandbox="allow-scripts' in page and "allow-same-origin" not in page)
 srv.shutdown()
