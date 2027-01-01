@@ -14,6 +14,8 @@ Run:  python3 gov/sim_console.py --seed   # then open http://127.0.0.1:8788
 
 import json
 import os
+import random
+import re
 import sys
 import threading
 import time
@@ -1808,6 +1810,21 @@ def _health_sampler():
             pass                                  # telemetry must never hurt the sim
 
 
+def _offer_studio():
+    """Now and then an agent with compute to spare is offered the studio, where it may
+    build a web app of its own choice (gov/studio.py). It may say no."""
+    import studio
+    if not studio.ENABLED or _S["turn"] <= 0 or _S["turn"] % studio.EVERY_TURNS:
+        return
+    roster_by = {r["agent"]: r for r in economy.roster()}
+    free = [u.unit_id for u in _by_uid().values()
+            if not u.pending and (r := roster_by.get(u.unit_id)) and r["budget"]
+            and u.tokens / r["budget"] < 0.6]
+    who = studio.maybe_start(_S["turn"], free, studio.CONTEXT)
+    if who:
+        anchor.record(_S["turn"], "studio", f"{who} was offered the studio")
+
+
 def _drive():
     while True:
         try:
@@ -1855,6 +1872,11 @@ def _drive():
                 if SETTLEMENT and _S["turn"] % 5 == 0 and not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
                         _peer_chatter()           # agents coordinating with each other
+            try:
+                _offer_studio()                   # own thread: the world never waits on a build
+            except Exception as _e:               # noqa: BLE001 — the studio never fails a turn
+                print(f"[studio] offer skipped: {type(_e).__name__}: {str(_e)[:80]}",
+                      file=sys.stderr, flush=True)
         except Exception as e:                    # never let the loop die silently
             import traceback
             traceback.print_exc()
@@ -2134,6 +2156,38 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass                                  # client hung up mid-response — not an error
 
+    # An agent's app runs in a browser sandbox of its own: the CSP `sandbox` directive
+    # gives it an opaque origin (no console cookies, no same-origin /api calls) and
+    # default-src/connect-src 'none' stop every load and every call. studio.check()
+    # refuses network code before this, but this header is what makes it impossible.
+    _APP_CSP = ("sandbox allow-scripts allow-forms allow-modals; default-src 'none'; "
+                "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
+                "font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; "
+                "base-uri 'none'; frame-ancestors 'self'")
+
+    def _serve_app(self, path: str):
+        import studio
+        m = re.match(r"^/apps/(\d+)/?(?:index\.html)?$", path.split("?", 1)[0])
+        html = studio.app_html(int(m.group(1))) if m else None
+        if html is None:
+            return self._send(404, json.dumps({"error": "no such app"}))
+        try:
+            studio.record_use(int(m.group(1)), "view", self._visitor())   # the value matrix
+        except Exception:                         # noqa: BLE001 — counting never blocks serving
+            pass
+        payload = html.encode("utf-8")
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", self._APP_CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     _PAGE_TYPES = {".html": "text/html; charset=utf-8", ".js": "application/javascript",
                    ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg",
                    ".glb": "model/gltf-binary", ".json": "application/json"}
@@ -2362,6 +2416,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/work":
             self._count_view()
             return self._send(200, WORK_PAGE, "text/html; charset=utf-8")
+        if self.path == "/apps":
+            self._count_view()
+            return self._send(200, APPS_PAGE, "text/html; charset=utf-8")
+        if self.path == "/api/apps":
+            import studio
+            studio.init_once()
+            return self._send(200, json.dumps({"apps": studio.apps(60), "studio": studio.summary()}))
+        if self.path.startswith("/apps/"):
+            return self._serve_app(self.path)
         if self.path == "/flow":
             self._count_view()
             return self._send(200, FLOW_PAGE, "text/html; charset=utf-8")
@@ -2939,6 +3002,20 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send(500, json.dumps({"error": str(e)[:300]}))
             return self._send(200, json.dumps(result))
+        if self.path in ("/api/apps/remove", "/api/apps/build"):
+            import studio
+            studio.init_once()
+            body = self._read_json()
+            if self.path.endswith("/remove"):
+                actor = "console-token" if tok else "console"
+                return self._send(200, json.dumps(studio.remove(int(body.get("id") or 0), actor)))
+            if not brain.available():
+                return self._send(400, json.dumps({"error": "no brain configured — agents need a model"}))
+            agent = str(body.get("agent") or "").strip()[:24] or (random.choice(_S["villagers"]) if _S["villagers"] else "dev-01")
+            if studio._LOCK.locked():
+                return self._send(409, json.dumps({"error": "an agent is already building"}))
+            threading.Thread(target=studio.build, args=(agent, "The operator invited you."), daemon=True).start()
+            return self._send(202, json.dumps({"status": "offered", "agent": agent}))
         if self.path == "/api/archive":
             # Run tonight's archive now — the same code path the scheduler uses,
             # so the button and the clock can never drift apart.
@@ -3081,7 +3158,8 @@ NAV_GROUPS = (
     (("/map", "Map"), ("/map3d", "3D world"), ("/babylon", "Babylon"), ("/utopia", "Utopia")),
     (("/agents", "Agents"), ("/chats", "Chats"), ("/comms", "Conversations"), ("/language", "Language"),
      ("/network", "Network"),
-     ("/skills", "Skills"), ("/leaderboard", "Leaderboard"), ("/work", "Workboard")),
+     ("/skills", "Skills"), ("/leaderboard", "Leaderboard"), ("/work", "Workboard"),
+     ("/apps", "Apps")),
     (("/flow", "Decision flow"), ("/rules", "Rules"), ("/logs", "Logs")),
     (("/models", "Models"), ("/mechanic", "Mechanic"), ("/improve", "Self-improvement"),
      ("/research", "Research"), ("/admin", "Admin")),
@@ -4239,6 +4317,8 @@ import admin_page as _admin_page                       # noqa: E402
 ADMIN_PAGE = _page(_admin_page.PAGE)
 UTOPIA_PAGE = _page(_utopia_page.PAGE)
 RESEARCH_PAGE = _page(_research_page.PAGE)
+import apps_page as _apps_page                         # noqa: E402
+APPS_PAGE = _page(_apps_page.PAGE)
 MODELS_PAGE = _page(_models_page.PAGE)
 IMPROVE_PAGE = _page(_improve_page.PAGE)
 
