@@ -1322,7 +1322,7 @@ check("Phoenix: the browser token in localStorage and the weak HTML escaper — 
       ("credential in browser storage", "gov/sim_console.py") in rows
       and rows.get(("weak HTML escaping", "gov/sim_console.py"), {}).get("severity") == "medium")
 check("Phoenix: dependencies are only partly pinned — medium, supply chain",
-      "2 of 4" in rows.get(("unpinned dependencies", "requirements.txt"), {}).get("title", ""))
+      "3 of 5" in rows.get(("unpinned dependencies", "requirements.txt"), {}).get("title", ""))
 check("Phoenix: .gitignore does not protect .env / key files — low",
       rows.get(("gitignore gap", ".gitignore"), {}).get("severity") == "low")
 check("Phoenix: BRAIN_API_KEY (an outbound key) is NOT reported as optional authentication",
