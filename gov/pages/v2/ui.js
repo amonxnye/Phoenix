@@ -28,23 +28,37 @@ export const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 400);
 export let renderer = null, controls = null;
-try {
-  renderer = new THREE.WebGPURenderer({ antialias: !LOW, powerPreference: 'high-performance' });
-  await renderer.init();
-  renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.25 : 1.75));
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = !LOW;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  $('stage').appendChild(renderer.domElement);
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.maxPolarAngle = Math.PI * 0.44;
-  controls.minDistance = 6; controls.maxDistance = 120;
-} catch (e) {
-  renderer = null;
-  fatal('This page needs a browser with WebGPU or WebGL 2. The activity panel still works.');
+let GFX_ERR = '';
+// WebGPU first, then WebGL 2 on its own. If both fail (often: graphics acceleration is
+// off, or the GPU process crashed), the page falls back to a live 2D office below.
+for (const opts of [{}, { forceWebGL: true }]) {
+  try {
+    renderer = new THREE.WebGPURenderer({ antialias: !LOW, powerPreference: 'high-performance', ...opts });
+    await renderer.init();
+    renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.25 : 1.75));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = !LOW;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    $('stage').appendChild(renderer.domElement);
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI * 0.44;
+    controls.minDistance = 6; controls.maxDistance = 120;
+    GFX_ERR = '';
+    break;
+  } catch (e) {
+    console.error('Phoenix 2.0: 3D renderer failed' + (opts.forceWebGL ? ' (WebGL 2)' : ''), e);
+    const msg = String((e && e.message) || e);
+    GFX_ERR = /getSupportedExtensions|getContext|context/i.test(msg)
+      ? 'the browser would not create a WebGL 2 drawing surface, which usually means graphics acceleration is off (' + msg.slice(0, 120) + ')'
+      : msg.slice(0, 200);
+    try { renderer && renderer.dispose && renderer.dispose(); } catch (_) { /* nothing to free */ }
+    if (renderer && renderer.domElement) renderer.domElement.remove();
+    renderer = null; controls = null;
+  }
 }
+if (!renderer) document.body.classList.add('no3d');
 
 // ── building blocks for views ───────────────────────────────────────────────
 const M = {};
@@ -236,11 +250,12 @@ function sync(d) {
   if (first) { const last = d.feed.slice(-1)[0]; if (last) tell({ type: 'msg', data: last }); }
   else if (!replaying) { events.sort((a, b) => a.ts - b.ts); queue.push(...events); if (queue.length > 30) queue = queue.slice(-30); }
   renderPanel(d);
+  if (!renderer) render2d(d);
   const gk = d.gate.map((g) => g.unit_id).join();
   if (cardFor && (cardFor.type !== 'gate' || gk !== gateKey)) openCard(cardFor);
   gateKey = gk;
   updateReplayRange();
-  if (first) try { if (!localStorage.getItem('v2seen')) { localStorage.setItem('v2seen', '1'); openCard({ type: 'legend' }); } } catch (e) {}   // first visit: say what this is, once
+  if (first && renderer) try { if (!localStorage.getItem('v2seen')) { localStorage.setItem('v2seen', '1'); openCard({ type: 'legend' }); } } catch (e) {}   // first visit: say what this is, once
   first = false;
 }
 let queue = [], qTimer = 0, gateKey = '';
@@ -260,6 +275,41 @@ function colorOf(id) {
   const a = D && D.agents.find((x) => x.uid === id); return a ? roleColor(a.role) : C.grey;
 }
 const whoName = (id) => (id === 'chief' ? 'Chief Governor' : id === 'you' ? 'You' : id === 'board' ? 'Board' : id === 'all' ? 'everyone' : id);
+// ── the 2D office: the same live data, for a browser that cannot draw 3D ─────
+function render2d(d) {
+  const st = $('stage'); st.replaceChildren();
+  const w = el('div', 'flat');
+  const help = el('div', 'flatnote');
+  help.append(el('b', '', '3D is off in this browser, so this is the 2D office. Everything here is live. '),
+    el('span', '', 'To see the 3D office in Chrome, open Settings → System, turn on “Use graphics acceleration when available”, and press Relaunch. chrome://gpu shows whether it worked. In Safari, it is on by default.'));
+  if (GFX_ERR) help.appendChild(el('div', 'dim', 'Reason: ' + GFX_ERR));
+  w.appendChild(help);
+  const sec = (title) => { const x = el('section', 'fsec'); x.appendChild(el('h3', '', title)); w.appendChild(x); return x; };
+  const g = sec('The goal');
+  g.appendChild(el('div', '', `${d.vision.name} — ${d.vision.progress}%`));
+  if (d.stall) g.appendChild(el('div', 'why', d.stall));
+  if (d.gate.length) { const b = el('button', 'btn go', `${d.gate.length} waiting for you — open`); b.addEventListener('click', () => openCard({ type: 'gate' })); g.appendChild(b); }
+  const team = sec(`The team (${d.agents.length})`); const grid = el('div', 'fgrid'); team.appendChild(grid);
+  const jobs = (d.jobs && d.jobs.items) || [];
+  for (const a of d.agents) {
+    const c = el('button', 'fcard'); c.addEventListener('click', () => openCard({ type: 'agent', id: a.uid }));
+    c.appendChild(el('div', 'n', `${a.uid} · ${roleName(a.role)}`));
+    const mine = jobs.filter((j) => j.status !== 'accepted' && j.status !== 'rejected' && (j.agent === a.uid || j.reviewer === a.uid));
+    const last = d.decisions.find((x) => x.actor === a.uid || String(x.decision || '').startsWith(a.uid + ' '));
+    c.appendChild(el('div', 'dim', mine.length ? mine.map((j) => `${j.agent === a.uid ? 'writing' : 'reviewing'} brief ${j.id} (${j.status})`).join('; ')
+      : last ? clip(last.why || last.decision, 90) : 'no client work right now'));
+    grid.appendChild(c);
+  }
+  const cl = sec(`Client briefs (${(d.jobs && d.jobs.accepted) || 0} of ${(d.jobs && d.jobs.total) || 0} delivered)`);
+  for (const j of jobs.slice(-12).reverse()) cl.appendChild(el('div', 'frow', `#${j.id} ${j.title} — ${j.status}${j.agent ? ' · ' + j.agent : ''}${j.revisions ? ` · ${j.revisions} redrafts` : ''}`));
+  if (!jobs.length) cl.appendChild(el('div', 'dim', 'No briefs yet.'));
+  const bd = sec('The board');
+  const votes = d.feed.filter((f) => f.kind === 'vote' || f.kind === 'board').slice(-4).reverse();
+  for (const v of votes) bd.appendChild(el('div', 'frow', `${v.from}: ${clip(v.body, 140)}`));
+  if (!votes.length) bd.appendChild(el('div', 'dim', 'No votes yet.'));
+  st.appendChild(w);
+}
+
 let TITLE = "";
 let lastGate = -1;
 function renderPanel(d) {
