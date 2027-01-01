@@ -1070,6 +1070,15 @@ def _fleet_speaks():
             seen.add(f"ow:{u.unit_id}")
 
 
+def _lingo_decorate(rows: list[dict]) -> list[dict]:
+    """Add each agent message's own-language form (wire, lang, enc); body stays English."""
+    try:
+        import lingo
+        return lingo.decorate(rows)
+    except Exception:
+        return rows
+
+
 def _chats_snapshot() -> dict:
     parts = _participants()
     return {
@@ -1077,7 +1086,7 @@ def _chats_snapshot() -> dict:
                           "last": anchor.msg_last(p["key"])} for p in parts],
         "threads": {p["key"]: anchor.msg_thread(p["key"]) for p in parts},
         "broadcast": anchor.msg_thread("all"),
-        "internal": anchor.msg_thread("internal", 80),      # the system talking to itself
+        "internal": _lingo_decorate(anchor.msg_thread("internal", 80)),  # the system talking to itself
         "brain": brain.brain_name(),
     }
 
@@ -2393,13 +2402,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({
                 "nodes": nodes,
                 "edges": edges,
-                "recent": anchor.comm_recent(40),
+                "recent": _lingo_decorate(anchor.comm_recent(40)),
                 "totals": anchor.comm_totals(),
                 "series": anchor.comm_series(24),
                 "activity": anchor.comm_activity(60),
                 "turn": _S["turn"],
                 "brain": brain.brain_name(),
             }))
+        if self.path == "/api/lang":
+            import lingo                              # the agents' own language, measured
+            return self._send(200, json.dumps(lingo.summary()))
         if self.path == "/api/commsdata":
             return self._send(200, json.dumps({
                 "conversations": anchor.conversations(60),

@@ -138,6 +138,7 @@ python3 gov/verify.py          # 16 — runtime, gate, governor, durability
 python3 gov/verify_sim.py      # 151 — economy, upkeep, permanence, lineage, governance, evidence, retrieval, comms, substrate, archive, views, legibility, the map, the land, 3D
 python3 gov/verify_work.py     # 23 — real-work oracle, sandbox guards, worker loop
 python3 gov/console_smoke.py   # headless console API smoke
+python3 gov/verify_lang.py     # 17 — the agents' own language: coining, compactness, sealing, choice
 
 # the live console
 python3 gov/sim_console.py --seed     # → http://127.0.0.1:8788

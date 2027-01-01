@@ -1354,6 +1354,12 @@ def msg_send(thread: str, sender: str, body: str, to: str = "",
         record(-1, kind, f"{tag}{sender}: {body[:400]}")        # VII.5: don't clip telemetry
     except Exception:
         pass
+    if thread == "internal" and to:
+        try:                                       # the agents' own language (gov/lingo.py):
+            import lingo                           # the sender picks a form; body stays English
+            lingo.speak(mid, _edge_from(sender), to, body)
+        except Exception:
+            pass
     return mid                                     # the row exists; the caller may thread it
 
 
@@ -1362,10 +1368,10 @@ def msg_thread(thread: str, limit: int = 100) -> list[dict]:
     try:
         # newest N, then reversed to chronological — ORDER BY id LIMIT would pin the
         # thread to its OLDEST messages once it outgrows the limit
-        rows = c.execute("SELECT sender, body, ts FROM messages WHERE thread=? "
+        rows = c.execute("SELECT id, sender, body, ts FROM messages WHERE thread=? "
                          "ORDER BY id DESC LIMIT ?", (thread, limit)).fetchall()
-        return [{"sender": s, "body": b, "ts": ts, "mine": s == "operator"}
-                for s, b, ts in reversed(rows)]
+        return [{"id": i, "sender": s, "body": b, "ts": ts, "mine": s == "operator"}
+                for i, s, b, ts in reversed(rows)]
     finally:
         c.close()
 
@@ -1446,11 +1452,11 @@ def comm_recent(limit: int = 40) -> list[dict]:
     c = _conn()
     try:
         rows = c.execute(
-            "SELECT sender, to_agent, body, ts, followed FROM messages "
+            "SELECT id, sender, to_agent, body, ts, followed FROM messages "
             "WHERE to_agent IS NOT NULL AND to_agent<>'' "
             "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-        return [{"from": _edge_from(s), "to": t, "body": b, "ts": ts,
-                 "followed": bool(f)} for s, t, b, ts, f in rows]
+        return [{"id": i, "from": _edge_from(s), "to": t, "body": b, "ts": ts,
+                 "followed": bool(f)} for i, s, t, b, ts, f in rows]
     finally:
         c.close()
 
