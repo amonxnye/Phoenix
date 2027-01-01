@@ -177,3 +177,12 @@ body.no3d #stage{overflow:auto;right:392px;top:52px;bottom:72px}
 .dim{color:var(--dim);font-size:12px}
 @media (max-width:760px){body.no3d #stage{right:0;bottom:calc(42% + 60px)}}
 body.no3d #narrator{display:none}
+
+/* the Clients panel (clients.js, PR #38) in the same light style; body-scoped so it wins over clients.css */
+body #clients{top:64px;left:16px;bottom:72px;border:0;border-radius:20px;padding:20px;box-shadow:var(--shadow);
+  -webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px)}
+body #clients .x{top:12px;right:12px;width:28px;height:28px;border-radius:50%;background:var(--fill);font-size:18px;line-height:28px;padding:0}
+body #clients h2{font-size:22px;line-height:28px;font-weight:600}
+body .cform input,body .cform select{background:var(--solid);border:1px solid #d2d2d7;border-radius:10px;padding:8px 10px}
+body .cform input:focus,body .cform select:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.15)}
+@media (max-width:820px){ body #clients{top:60px;left:8px;right:8px;bottom:60px} }
