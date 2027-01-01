@@ -256,7 +256,9 @@ function colorOf(id) {
   const a = D && D.agents.find((x) => x.uid === id); return a ? roleColor(a.role) : C.grey;
 }
 const whoName = (id) => (id === 'chief' ? 'Chief Governor' : id === 'you' ? 'You' : id === 'board' ? 'Board' : id === 'all' ? 'everyone' : id);
+let TITLE = "";
 function renderPanel(d) {
+  if (TITLE) document.title = (d.gate.length ? `(${d.gate.length}) ` : "") + TITLE;   // waiting decisions show in the tab
   const feed = $('tab-feed'); feed.replaceChildren();
   const L = d.language;
   if (L && (L.lexicon || []).length) {
@@ -311,18 +313,29 @@ $('panelToggle').addEventListener('click', () => {
 $('thoughtsChk').addEventListener('change', (e) => document.body.classList.toggle('nothoughts', !e.target.checked));
 
 export function gateButtons(uid) {
-  const btns = el('div', 'btns'), out = el('div', 'note');
+  const btns = el('div', 'btns'), out = el('div', 'note'); out.setAttribute('aria-live', 'polite');
   const send = async (decision) => {
+    if (btns.dataset.busy) return;                    // a double click cannot send twice
+    btns.dataset.busy = '1'; for (const b of btns.querySelectorAll('button')) b.disabled = true;
     out.textContent = 'Sending…';
     const brief = /^brief-(\d+)$/.exec(uid);          // agency drafts have their own gate
-    const r = await fetch(brief ? '/api/v2/brief' : '/api/resume', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Console-Token': localStorage.getItem('ctok') || '' },
-      body: JSON.stringify(brief ? { id: +brief[1], decision } : { unit_id: uid, decision }) });
-    if (r.status === 401) {
-      out.textContent = 'This server needs its console token. Paste it here, then press the button again.';
-      const inp = el('input', 'tok'); inp.type = 'password'; inp.placeholder = 'Console token';
-      inp.addEventListener('change', () => localStorage.setItem('ctok', inp.value.trim())); out.appendChild(inp); return;
+    try {
+      const r = await fetch(brief ? '/api/v2/brief' : '/api/resume', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Console-Token': localStorage.getItem('ctok') || '' },
+        body: JSON.stringify(brief ? { id: +brief[1], decision } : { unit_id: uid, decision }) });
+      if (r.status === 401) {
+        out.textContent = 'This server needs its console token. Paste it here, then press the button again.';
+        const inp = el('input', 'tok'); inp.type = 'password'; inp.placeholder = 'Console token';
+        inp.addEventListener('change', () => localStorage.setItem('ctok', inp.value.trim())); out.appendChild(inp); return;
+      }
+      const j = await r.json().catch(() => ({}));
+      // A 200 with ok:false is a refusal, not a success: say what the engine said.
+      if (r.ok && j.ok !== false) out.textContent = decision === 'approve' ? 'Approved. The view updates in a moment.' : 'Sent back. The view updates in a moment.';
+      else out.textContent = `Not done: ${j.error || 'the engine refused (' + r.status + ')'}.`;
+    } catch (e) {
+      out.textContent = 'Not done: the server did not answer. Try again in a moment.';
+    } finally {
+      delete btns.dataset.busy; for (const b of btns.querySelectorAll('button')) b.disabled = false;
     }
-    out.textContent = r.ok ? `Done: ${decision}. The view updates in a moment.` : `The engine refused (${r.status}).`;
   };
   const isBrief = /^brief-/.test(uid);
   const ok = el('button', 'btn go', isBrief ? 'Approve and send' : 'Approve'); ok.addEventListener('click', () => send('approve'));
@@ -451,7 +464,9 @@ function recapCard(body) {
   if (!D.gate.length && !D.proposals.development && !D.proposals.cap) body.appendChild(el('div', 'why', 'Nothing. The team can carry on without you.'));
   for (const g of D.gate) body.appendChild(gateItem(g));
   if (D.proposals.development || D.proposals.cap) { const a = el('a', '', 'Open board proposals on the classic home page'); a.href = '/'; body.appendChild(el('div', 'note')).appendChild(a); }
-  if (D.settlement) body.appendChild(el('div', 'note', `The old settlement world (“${D.settlement.vision}”) still runs underneath until you approve switching it off. Its activity is hidden here` + (D.settlement.gate ? `, and ${D.settlement.gate} of its decisions wait on the classic console.` : '.')));
+  if (D.settlement) body.appendChild(el('div', 'note', D.settlement.paused
+    ? 'The old food, wood and gold world is paused while the agency runs (set SETTLEMENT=1 to bring it back).'
+    : `The old settlement world (“${D.settlement.vision}”) still runs underneath. Its activity is hidden here` + (D.settlement.gate ? `, and ${D.settlement.gate} of its decisions wait on the classic console.` : '.')));
 }
 $('legendBtn').addEventListener('click', () => openCard({ type: 'legend' }));
 $('recapBtn').addEventListener('click', () => openCard({ type: 'recap' }));
@@ -556,7 +571,7 @@ export function start(createView) {
   const other = view.name === 'atrium' ? 'office' : 'atrium';
   const sw = $('viewSwitch'); sw.textContent = other === 'atrium' ? 'Atrium view' : 'Office view';
   sw.href = '/v2?view=' + other + (Q.get('q') ? '&q=' + Q.get('q') : '');
-  document.title = `${view.title} — Phoenix 2.0`;
+  TITLE = `${view.title} — Phoenix 2.0`; document.title = TITLE;
   addEventListener('resize', fitView); fitView();
   const [t, p] = zoneView(Object.keys(view.zones)[0]); camera.position.copy(p); controls && controls.target.copy(t);
   if (renderer) renderer.setAnimationLoop(frame);

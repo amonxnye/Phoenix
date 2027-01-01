@@ -42,6 +42,11 @@ STATUSES = ("open", "drafting", "in review", "ready", "delivered", "rejected")
 MAX_ACTIVE = 5              # briefs in progress at once
 ARRIVE_EVERY = 4            # a new brief may arrive every N turns
 MAX_REVISIONS = 3
+LESSONS = {"length": "its word range", "required words": "every word the client asked for",
+           "no clichés": "stock phrases and cut them", "easy to read": "long words and long sentences",
+           "subject line": "a subject of one to four words", "one question": "exactly one question",
+           "no links": "links and remove them", "280 characters": "the 280-character limit",
+           "headline": "a headline of one to ten words", "call to action": "one clear call to action"}
 MAX_WAITING = 4             # drafts waiting for the human before new briefs pause
 CLICHES = ("i hope this finds you well", "game-changer", "game changer", "synergy", "revolutionary",
            "cutting-edge", "cutting edge", "in today's fast-paced world", "unlock your potential",
@@ -390,6 +395,10 @@ def tick(turn: int, agents: list[str]) -> dict:
                 _say(reviewer, writer, f"{writer}, fix brief {bid}: {'; '.join(fails)}", "request")
                 anchor.career_add(reviewer, turn, "review", f"sent brief {bid} back: {'; '.join(fails)}")
                 _set(bid, status="drafting", checks=json.dumps(ch), note="; ".join(fails), revisions=b["revisions"] + 1)
+                for c in ch:                                         # each kind of miss becomes one shared lesson
+                    if not c["ok"]:
+                        anchor.skill_add(turn, f"Before review, check a {b['kind']} for {LESSONS.get(c['name'], c['name'])}.",
+                                         source=f"brief {bid}", trigger=f"agency:{b['kind']}:{c['name']}")
                 did["returned"] += 1
             did["reviewed"] += 1
     return did

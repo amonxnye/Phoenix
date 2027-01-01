@@ -41,6 +41,10 @@ TICK = float(os.environ.get("WORLD_TICK", "3"))
 # The most model time one director turn may spend, retries included — always well
 # inside the watchdog's patience (max(20 × TICK, 300) s), so a slow model can make a
 # turn duller but can never make the world restart.
+# Phoenix 2.0 (Amonte, 2027-01-01: "switch it off in 2.0"): while the content agency
+# runs, the old food/wood/gold settlement is paused. Agents are still staffed by the
+# Board and still talk, but nobody gathers, builds or trades. SETTLEMENT=1 brings it back.
+SETTLEMENT = os.environ.get("SETTLEMENT", "0" if os.environ.get("AGENCY", "1") != "0" else "1") != "0"
 DRIVER_MODEL_BUDGET_S = min(float(os.environ.get("DRIVER_MODEL_BUDGET_S", "180")), max(20 * TICK, 300) - 60)
 MODEL_TEST_GAP_S = 10            # the models page's Test button: at most one real call per 10s
 # Article IV.7 — tacit consent: a decision queued for the human this long goes back
@@ -1097,7 +1101,7 @@ def _agency_view() -> dict | None:
     if not ag:
         return None
     try:
-        return {"stats": ag.stats(), "ready": ag.ready()}
+        return {"stats": ag.stats(), "ready": ag.ready(), "settlement_paused": not SETTLEMENT}
     except Exception:                             # noqa: BLE001
         return None
 
@@ -1243,6 +1247,14 @@ def _one_turn():
                       caused_by=spawn_ev)
         _S["_acted"] = True
         views = _fleet_views()
+
+    if not SETTLEMENT:
+        # The settlement is paused: no gathering, building, upkeep, trade or age-up,
+        # and no Article IX stall on it. The agency tick in _drive() is the work now.
+        _S.pop("_acted", None)
+        _S["failed_turns"] = 0
+        _S["stall"] = None
+        return
 
     # Article II: no immortal agents — and no zombies. Three guards, in order:
     #   1. an unresumable thread (status done / missing) is struck off — it holds a
@@ -1808,15 +1820,17 @@ def _drive():
             # watchdog and the whole world restarted, hour after hour. The rarer,
             # weightier calls go first so chatter can never starve them.
             with brain.time_budget(DRIVER_MODEL_BUDGET_S):
-                if _S["turn"] > 0 and _S["turn"] % 25 == 0:
+                if SETTLEMENT and _S["turn"] > 0 and _S["turn"] % 25 == 0:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.4):
                         _governor_report()        # accountability upward: board scores it
-                if _S["turn"] % 6 == 0 and not _S["dev_proposal"] and not _S["goal_met"]:
+                if SETTLEMENT and _S["turn"] % 6 == 0 and not _S["dev_proposal"] and not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.5):
                         _propose_development()
                 # Skill memory: distill lessons when a vision completes, and
                 # periodically during long runs — future generations read them.
-                if _S["goal_met"] and not was_met:
+                if not SETTLEMENT:
+                    pass                          # the agency writes its own lessons
+                elif _S["goal_met"] and not was_met:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.5):
                         _run_retrospective("vision-met")
                 elif _S["turn"] > 0 and _S["turn"] % 30 == 0:
@@ -1826,10 +1840,10 @@ def _drive():
                     _fleet_speaks()
                 with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
                     _agency_turn()                # Phoenix 2.0: the content agency's client work
-                if not _S["goal_met"]:
+                if SETTLEMENT and not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
                         _internal_voices()
-                if _S["turn"] % 5 == 0 and not _S["goal_met"]:
+                if SETTLEMENT and _S["turn"] % 5 == 0 and not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
                         _peer_chatter()           # agents coordinating with each other
         except Exception as e:                    # never let the loop die silently

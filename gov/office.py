@@ -91,7 +91,7 @@ def payload(snap: dict, items: list, decisions: list | None = None, lessons: lis
     settlement = None
     if agency:
         st = agency["stats"]
-        settlement = {"vision": v.get("name", ""), "gate": len(gate)}
+        settlement = {"vision": v.get("name", ""), "gate": len(gate), "paused": bool(agency.get("settlement_paused"))}
         v = {"name": st["goal"], "progress": st["progress"]}
         gate = list(agency["ready"])
         items = [i for i in items if not settlement_noise(i.get("body", ""))]

@@ -101,7 +101,7 @@ p2 = office.payload(snap2, items2, decisions=[{"id": 1, "decision": "vil-01 → 
                     jobs=[{"id": 3, "title": "Email: x", "status": "in review", "agent": "vil-01"}],
                     agency={"stats": {"goal": "Deliver 10 client briefs that pass the checklist", "progress": 30}, "ready": ready})
 check("agency goal replaces the settlement's", p2["vision"]["name"].startswith("Deliver 10") and p2["vision"]["progress"] == 30)
-check("settlement is reported, not lost", p2["settlement"] == {"vision": "V", "gate": 1})
+check("settlement is reported, not lost", p2["settlement"] == {"vision": "V", "gate": 1, "paused": False})
 check("drafts wait at the gate instead of the herald", [g["unit_id"] for g in p2["gate"]] == ["brief-3"])
 check("settlement chatter is left out", [i["body"][:10] for i in p2["feed"]] == ["vil-02, re"])
 check("settlement decisions are left out", [d["id"] for d in p2["decisions"]] == [2])
@@ -166,6 +166,7 @@ msgs = anchor.msg_thread("internal", 500)
 check("work keeps flowing once the human approves", agency.stats()["delivered"] >= 8, str(agency.stats()))
 check("some first drafts were sent back and fixed", any(x["revisions"] > 0 and x["status"] == "accepted" for x in bl) and
       any("fix brief" in m["body"] for m in msgs))
+check("sent-back drafts become shared lessons", any(k["lesson"].startswith("Before review, check a") for k in anchor.skills_top(50)))
 check("every delivered brief passed its checklist", all(x["checks_passed"] == x["checks_total"] > 0 for x in bl if x["status"] == "accepted"), str([(x["id"], x.get("checks_passed"), x.get("checks_total")) for x in bl]))
 
 print("the live console — /v2")
@@ -205,6 +206,8 @@ try:
             "careers", "tiers", "workshop", "language"}
     check("/api/v2/office has every section", want <= set(d), str(want - set(d)))
     check("agents are at work", len(d["agents"]) > 0)
+    check("the settlement is paused by default in 2.0", d["settlement"] and d["settlement"]["paused"] is True
+          and not any(office.settlement_noise(i["body"]) for i in d["feed"]), str(d.get("settlement")))
     check("the feed has real messages", len(d["feed"]) > 0 and all("kind" in i for i in d["feed"]))
     check("payload stays small", len(body) < 200_000, str(len(body)))
     st, h, body = get("/pages/vendor/three-r188/three.core.js", {"Accept-Encoding": "gzip"})
