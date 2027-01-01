@@ -14,6 +14,8 @@ Run:  python3 gov/sim_console.py --seed   # then open http://127.0.0.1:8788
 
 import json
 import os
+import random
+import re
 import sys
 import threading
 import time
@@ -27,6 +29,7 @@ import director as D
 import economy
 import lives
 import governor as G
+import office
 import sim
 import vision as V
 
@@ -40,6 +43,10 @@ TICK = float(os.environ.get("WORLD_TICK", "3"))
 # The most model time one director turn may spend, retries included — always well
 # inside the watchdog's patience (max(20 × TICK, 300) s), so a slow model can make a
 # turn duller but can never make the world restart.
+# Phoenix 2.0 (Amonte, 2027-01-01: "switch it off in 2.0"): while the content agency
+# runs, the old food/wood/gold settlement is paused. Agents are still staffed by the
+# Board and still talk, but nobody gathers, builds or trades. SETTLEMENT=1 brings it back.
+SETTLEMENT = os.environ.get("SETTLEMENT", "0" if os.environ.get("AGENCY", "1") != "0" else "1") != "0"
 DRIVER_MODEL_BUDGET_S = min(float(os.environ.get("DRIVER_MODEL_BUDGET_S", "180")), max(20 * TICK, 300) - 60)
 MODEL_TEST_GAP_S = 10            # the models page's Test button: at most one real call per 10s
 # Article IV.7 — tacit consent: a decision queued for the human this long goes back
@@ -1070,6 +1077,90 @@ def _fleet_speaks():
             seen.add(f"ow:{u.unit_id}")
 
 
+def _workshop() -> list:
+    """Apps the agents build in their sandbox (gov/studio.py), for the /v2 office.
+    Imported lazily: before the studio exists the workshop is simply empty."""
+    try:
+        import studio
+        if hasattr(studio, "init_once"):
+            studio.init_once()
+        return studio.workshop(12)
+    except Exception:                             # noqa: BLE001 — no studio yet, or it failed
+        return []
+
+
+def _agency():
+    """The content-agency world (gov/agency.py), or None when AGENCY=0 or it fails to load."""
+    try:
+        import agency
+        return agency if agency.enabled() else None
+    except Exception:                             # noqa: BLE001
+        return None
+
+
+def _agency_view() -> dict | None:
+    ag = _agency()
+    if not ag:
+        return None
+    try:
+        return {"stats": ag.stats(), "ready": ag.ready(), "settlement_paused": not SETTLEMENT}
+    except Exception:                             # noqa: BLE001
+        return None
+
+
+def _agency_turn() -> None:
+    """One step of client work for the live fleet. A failure is logged, never fatal."""
+    ag = _agency()
+    if not ag:
+        return
+    try:
+        ag.tick(_S["turn"], list(_S["villagers"]))
+    except Exception as e:                        # noqa: BLE001
+        anchor.record(_S["turn"], "error", f"agency turn failed: {e}"[:300])
+
+
+def _jobs() -> list:
+    """The client jobs for /v2: agency briefs, or workspace tasks when the agency is off."""
+    ag = _agency()
+    if ag:
+        try:
+            return ag.briefs()
+        except Exception:                         # noqa: BLE001
+            return []
+    try:
+        import workspace as WS
+        WS.init()
+        return WS.tasks()
+    except Exception:                             # noqa: BLE001
+        return []
+
+
+def _lingo(rows: list) -> list:
+    """Add the agents' own wire language to message rows (gov/lingo.py), when it exists."""
+    try:
+        import lingo
+        return lingo.decorate(rows)
+    except Exception:                             # noqa: BLE001 — no lingo yet: plain English only
+        return rows
+
+
+def _lingo_summary() -> dict | None:
+    try:
+        import lingo
+        return lingo.summary()
+    except Exception:                             # noqa: BLE001
+        return None
+
+
+def _lingo_decorate(rows: list[dict]) -> list[dict]:
+    """Add each agent message's own-language form (wire, lang, enc); body stays English."""
+    try:
+        import lingo
+        return lingo.decorate(rows)
+    except Exception:
+        return rows
+
+
 def _chats_snapshot() -> dict:
     parts = _participants()
     return {
@@ -1077,7 +1168,7 @@ def _chats_snapshot() -> dict:
                           "last": anchor.msg_last(p["key"])} for p in parts],
         "threads": {p["key"]: anchor.msg_thread(p["key"]) for p in parts},
         "broadcast": anchor.msg_thread("all"),
-        "internal": anchor.msg_thread("internal", 80),      # the system talking to itself
+        "internal": _lingo_decorate(anchor.msg_thread("internal", 80)),  # the system talking to itself
         "brain": brain.brain_name(),
     }
 
@@ -1167,6 +1258,14 @@ def _one_turn():
                       caused_by=spawn_ev)
         _S["_acted"] = True
         views = _fleet_views()
+
+    if not SETTLEMENT:
+        # The settlement is paused: no gathering, building, upkeep, trade or age-up,
+        # and no Article IX stall on it. The agency tick in _drive() is the work now.
+        _S.pop("_acted", None)
+        _S["failed_turns"] = 0
+        _S["stall"] = None
+        return
 
     # Article II: no immortal agents — and no zombies. Three guards, in order:
     #   1. an unresumable thread (status done / missing) is struck off — it holds a
@@ -1711,6 +1810,21 @@ def _health_sampler():
             pass                                  # telemetry must never hurt the sim
 
 
+def _offer_studio():
+    """Now and then an agent with compute to spare is offered the studio, where it may
+    build a web app of its own choice (gov/studio.py). It may say no."""
+    import studio
+    if not studio.ENABLED or _S["turn"] <= 0 or _S["turn"] % studio.EVERY_TURNS:
+        return
+    roster_by = {r["agent"]: r for r in economy.roster()}
+    free = [u.unit_id for u in _by_uid().values()
+            if not u.pending and (r := roster_by.get(u.unit_id)) and r["budget"]
+            and u.tokens / r["budget"] < 0.6]
+    who = studio.maybe_start(_S["turn"], free, studio.CONTEXT)
+    if who:
+        anchor.record(_S["turn"], "studio", f"{who} was offered the studio")
+
+
 def _drive():
     while True:
         try:
@@ -1732,15 +1846,17 @@ def _drive():
             # watchdog and the whole world restarted, hour after hour. The rarer,
             # weightier calls go first so chatter can never starve them.
             with brain.time_budget(DRIVER_MODEL_BUDGET_S):
-                if _S["turn"] > 0 and _S["turn"] % 25 == 0:
+                if SETTLEMENT and _S["turn"] > 0 and _S["turn"] % 25 == 0:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.4):
                         _governor_report()        # accountability upward: board scores it
-                if _S["turn"] % 6 == 0 and not _S["dev_proposal"] and not _S["goal_met"]:
+                if SETTLEMENT and _S["turn"] % 6 == 0 and not _S["dev_proposal"] and not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.5):
                         _propose_development()
                 # Skill memory: distill lessons when a vision completes, and
                 # periodically during long runs — future generations read them.
-                if _S["goal_met"] and not was_met:
+                if not SETTLEMENT:
+                    pass                          # the agency writes its own lessons
+                elif _S["goal_met"] and not was_met:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.5):
                         _run_retrospective("vision-met")
                 elif _S["turn"] > 0 and _S["turn"] % 30 == 0:
@@ -1748,12 +1864,19 @@ def _drive():
                         _run_retrospective("periodic")
                 with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.4):
                     _fleet_speaks()
-                if not _S["goal_met"]:
+                with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
+                    _agency_turn()                # Phoenix 2.0: the content agency's client work
+                if SETTLEMENT and not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
                         _internal_voices()
-                if _S["turn"] % 5 == 0 and not _S["goal_met"]:
+                if SETTLEMENT and _S["turn"] % 5 == 0 and not _S["goal_met"]:
                     with brain.time_budget(DRIVER_MODEL_BUDGET_S * 0.3):
                         _peer_chatter()           # agents coordinating with each other
+            try:
+                _offer_studio()                   # own thread: the world never waits on a build
+            except Exception as _e:               # noqa: BLE001 — the studio never fails a turn
+                print(f"[studio] offer skipped: {type(_e).__name__}: {str(_e)[:80]}",
+                      file=sys.stderr, flush=True)
         except Exception as e:                    # never let the loop die silently
             import traceback
             traceback.print_exc()
@@ -2018,11 +2141,13 @@ def _mechanic_web():
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="application/json", download=None):
+    def _send(self, code, body, ctype="application/json", download=None, headers=None):
         payload = body.encode() if isinstance(body, str) else body
         try:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             if download:                          # serve as a file download
                 self.send_header("Content-Disposition", f'attachment; filename="{download}"')
             self.send_header("Content-Length", str(len(payload)))
@@ -2030,6 +2155,38 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
         except (BrokenPipeError, ConnectionResetError):
             pass                                  # client hung up mid-response — not an error
+
+    # An agent's app runs in a browser sandbox of its own: the CSP `sandbox` directive
+    # gives it an opaque origin (no console cookies, no same-origin /api calls) and
+    # default-src/connect-src 'none' stop every load and every call. studio.check()
+    # refuses network code before this, but this header is what makes it impossible.
+    _APP_CSP = ("sandbox allow-scripts allow-forms allow-modals; default-src 'none'; "
+                "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
+                "font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; "
+                "base-uri 'none'; frame-ancestors 'self'")
+
+    def _serve_app(self, path: str):
+        import studio
+        m = re.match(r"^/apps/(\d+)/?(?:index\.html)?$", path.split("?", 1)[0])
+        html = studio.app_html(int(m.group(1))) if m else None
+        if html is None:
+            return self._send(404, json.dumps({"error": "no such app"}))
+        try:
+            studio.record_use(int(m.group(1)), "view", self._visitor())   # the value matrix
+        except Exception:                         # noqa: BLE001 — counting never blocks serving
+            pass
+        payload = html.encode("utf-8")
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", self._APP_CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     _PAGE_TYPES = {".html": "text/html; charset=utf-8", ".js": "application/javascript",
                    ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg",
@@ -2055,6 +2212,15 @@ class Handler(BaseHTTPRequestHandler):
         if b"<!--NAV-->" in body:                 # the 3D worlds wear the same navigation
             body = body.replace(b"<!--NAV-->", ("<style>" + NAV_CSS + ".gnav{position:fixed;top:0;left:0;right:0;"
                                                 "z-index:30;background:rgba(18,13,8,.88)}</style>" + NAV).encode())
+        elif (full.endswith(".js") and len(body) > 4096
+              and "gzip" in self.headers.get("Accept-Encoding", "")):
+            # The vendored engines are megabytes of text; gzip cuts them ~5x for phones
+            # on slow links. Compressed once, then kept with the file.
+            gz = self._PAGE_CACHE.get(full + ".gz")
+            if gz is None or os.environ.get("PHOENIX_DEV"):
+                import gzip
+                gz = self._PAGE_CACHE[full + ".gz"] = gzip.compress(body, 6)
+            return self._send(200, gz, ctype, headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
         return self._send(200, body, ctype)
 
     def _read_json(self) -> dict:
@@ -2250,6 +2416,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/work":
             self._count_view()
             return self._send(200, WORK_PAGE, "text/html; charset=utf-8")
+        if self.path == "/apps":
+            self._count_view()
+            return self._send(200, APPS_PAGE, "text/html; charset=utf-8")
+        if self.path == "/api/apps":
+            import studio
+            studio.init_once()
+            return self._send(200, json.dumps({"apps": studio.apps(60), "studio": studio.summary()}))
+        if self.path.startswith("/apps/"):
+            return self._serve_app(self.path)
         if self.path == "/flow":
             self._count_view()
             return self._send(200, FLOW_PAGE, "text/html; charset=utf-8")
@@ -2336,6 +2511,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_page_file("babylon.html")
         if _route.startswith("/pages/"):
             return self._serve_page_file(_route[len("/pages/"):])
+        if _route in ("/v2", "/v2/"):              # Phoenix 2.0 — the office
+            self._count_view()
+            return self._serve_page_file("v2/index.html")
+        if _route == "/api/v2/office":
+            self._visitor()
+            return self._send(200, json.dumps(office.payload(_snapshot(), office.feed(
+                _lingo(anchor.msg_thread("internal", 80)), _lingo(anchor.msg_thread("chief", 20)),
+                _lingo(anchor.msg_thread("all", 20)), anchor.comm_recent(80)),
+                decisions=anchor.reasons_top(40), lessons=anchor.skills_top(12),
+                lessons_count=anchor.skills_count(), careers=anchor.careers(40),
+                tiers=economy.TIERS, workshop=_workshop(), language=_lingo_summary(),
+                jobs=_jobs(), agency=_agency_view())))
         if self.path == "/api/workdata":
             import workspace as WS
             WS.init()
@@ -2393,13 +2580,32 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({
                 "nodes": nodes,
                 "edges": edges,
-                "recent": anchor.comm_recent(40),
+                "recent": _lingo_decorate(anchor.comm_recent(40)),
                 "totals": anchor.comm_totals(),
                 "series": anchor.comm_series(24),
                 "activity": anchor.comm_activity(60),
                 "turn": _S["turn"],
                 "brain": brain.brain_name(),
             }))
+        if self.path.startswith("/api/lang/"):
+            import lingo
+            from urllib.parse import parse_qs, urlparse
+            u = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if u.path == "/api/lang/dictionary":
+                return self._send(200, json.dumps({"words": lingo.dictionary(q.get("q", "")[:80])}))
+            if u.path == "/api/lang/translate":
+                if q.get("id", "").isdigit():
+                    t = lingo.translate(int(q["id"]))
+                    return self._send(200 if t else 404, json.dumps(t or {"error": "no such message"}))
+                return self._send(200, json.dumps(lingo.translate_text(q.get("text", "")[:2000])))
+            return self._send(404, json.dumps({"error": "not found"}))
+        if self.path == "/language":
+            self._count_view()
+            return self._send(200, LANGUAGE_PAGE, "text/html; charset=utf-8")
+        if self.path == "/api/lang":
+            import lingo                              # the agents' own language, measured
+            return self._send(200, json.dumps(lingo.summary()))
         if self.path == "/api/commsdata":
             return self._send(200, json.dumps({
                 "conversations": anchor.conversations(60),
@@ -2693,6 +2899,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(improve.reject(int(body.get("id") or 0),
                                                                  str(body.get("reason") or ""), actor)))
             return self._send(404, json.dumps({"error": "no such improve action"}))
+        if self.path == "/api/v2/brief":                # the agency's gate: send a draft to its client
+            body = self._read_json()
+            ag = _agency()
+            try:
+                bid = int(body.get("id", 0))
+            except (TypeError, ValueError):
+                bid = 0
+            if not ag or not bid or body.get("decision") not in ("approve", "reject"):
+                return self._send(400, json.dumps({"error": "id and decision (approve or reject) required"}))
+            return self._send(200, json.dumps(ag.decide(bid, body["decision"], _S["turn"])))
         if self.path == "/api/resume":
             body = self._read_json()
             uid, decision = body.get("unit_id"), body.get("decision")
@@ -2786,6 +3002,20 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send(500, json.dumps({"error": str(e)[:300]}))
             return self._send(200, json.dumps(result))
+        if self.path in ("/api/apps/remove", "/api/apps/build"):
+            import studio
+            studio.init_once()
+            body = self._read_json()
+            if self.path.endswith("/remove"):
+                actor = "console-token" if tok else "console"
+                return self._send(200, json.dumps(studio.remove(int(body.get("id") or 0), actor)))
+            if not brain.available():
+                return self._send(400, json.dumps({"error": "no brain configured — agents need a model"}))
+            agent = str(body.get("agent") or "").strip()[:24] or (random.choice(_S["villagers"]) if _S["villagers"] else "dev-01")
+            if studio._LOCK.locked():
+                return self._send(409, json.dumps({"error": "an agent is already building"}))
+            threading.Thread(target=studio.build, args=(agent, "The operator invited you."), daemon=True).start()
+            return self._send(202, json.dumps({"status": "offered", "agent": agent}))
         if self.path == "/api/archive":
             # Run tonight's archive now — the same code path the scheduler uses,
             # so the button and the clock can never drift apart.
@@ -2926,8 +3156,10 @@ PALETTE_JS = "const C=" + json.dumps(PALETTE) + ";"
 # own rules: the nav, the gate marker, the one icon set, the focus ring.
 NAV_GROUPS = (
     (("/map", "Map"), ("/map3d", "3D world"), ("/babylon", "Babylon"), ("/utopia", "Utopia")),
-    (("/agents", "Agents"), ("/chats", "Chats"), ("/comms", "Conversations"), ("/network", "Network"),
-     ("/skills", "Skills"), ("/leaderboard", "Leaderboard"), ("/work", "Workboard")),
+    (("/agents", "Agents"), ("/chats", "Chats"), ("/comms", "Conversations"), ("/language", "Language"),
+     ("/network", "Network"),
+     ("/skills", "Skills"), ("/leaderboard", "Leaderboard"), ("/work", "Workboard"),
+     ("/apps", "Apps")),
     (("/flow", "Decision flow"), ("/rules", "Rules"), ("/logs", "Logs")),
     (("/models", "Models"), ("/mechanic", "Mechanic"), ("/improve", "Self-improvement"),
      ("/research", "Research"), ("/admin", "Admin")),
@@ -3578,6 +3810,65 @@ load(); setInterval(load,2000);
 </html>""")
 
 
+LANGUAGE_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Language — Phoenix</title>
+<style>
+/*TOKENS*/
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
+header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:15px;margin:0}.meta{color:var(--dim);font-size:12px;margin-left:auto}
+main{max-width:1150px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}.wide{grid-column:1/-1}
+.card h2{font-size:12px;font-weight:500;color:var(--dim);margin:0;padding:12px 16px;border-bottom:1px solid var(--line)}
+.body{max-height:460px;overflow:auto;padding:0}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:11px;font-weight:400}
+.tok{color:var(--gold)}.dim{color:var(--dim)}.wire{word-break:break-all}
+input{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:8px;font:inherit}
+.pad{padding:12px 16px}.out{padding:12px 16px;white-space:pre-wrap}
+button{background:none;border:1px solid var(--line);color:var(--gold);border-radius:4px;padding:4px 8px;font:inherit;cursor:pointer}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>Language</h1><span class=meta id=meta>—</span></header>
+<main>
+  <div class=card><h2>Dictionary: words the agents coined</h2>
+    <div class=pad><input id=q placeholder="Search a word or its meaning" aria-label="Search the dictionary"></div>
+    <div class=body><table><thead><tr><th>Word</th><th>Meaning</th><th>Coined by</th><th>Uses</th></tr></thead>
+    <tbody id=dict></tbody></table></div></div>
+  <div class=card><h2>Translate</h2>
+    <div class=pad><input id=tx placeholder="Paste agent text, e.g. bob, §strq today" aria-label="Agent text to translate"></div>
+    <div class=out id=txo><span class=dim>English appears here.</span></div>
+    <div class=pad><table><thead><tr><th>Form</th><th>Messages</th><th>Acted on</th><th>Model tokens vs English</th><th>Bytes vs English</th></tr></thead>
+    <tbody id=forms></tbody></table></div></div>
+  <div class="card wide"><h2>Recent agent messages: tap Translate to read one in English</h2>
+    <div class=body><table><thead><tr><th>From → to</th><th>Form</th><th>As sent</th><th></th></tr></thead>
+    <tbody id=msgs></tbody></table></div></div>
+</main>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=x=>(x>0?'−':'+')+Math.abs(Math.round(x*100))+'%';
+async function dict(){const d=await (await fetch('/api/lang/dictionary?q='+encodeURIComponent(q.value))).json();
+  document.getElementById('dict').innerHTML=d.words.map(w=>`<tr><td class=tok>${esc(w.token)}</td><td>${esc(w.phrase)}</td><td class=dim>${esc(w.coined_by)}</td><td>${w.uses}</td></tr>`).join('')||'<tr><td colspan=4 class=dim>No words yet. Agents coin one after a phrase is used 3 times.</td></tr>'}
+function show(t){const o=document.getElementById('txo');if(t.error){o.textContent=t.error;return}
+  o.innerHTML=(t.decrypted?`<div class=dim>Decrypted</div><div class=wire>${esc(t.decrypted)}</div>`:'')+
+  (t.words&&t.words.length?`<div class=dim>Words</div>`+t.words.map(w=>`<span class=tok>${esc(w.token)}</span> = ${esc(w.phrase)}`).join('<br>'):'')+
+  `<div class=dim>English</div><div>${esc(t.english)}</div>`}
+async function tr(id){show(await (await fetch('/api/lang/translate?id='+id)).json());document.getElementById('txo').scrollIntoView({block:'nearest'})}
+let tt;tx.addEventListener('input',()=>{clearTimeout(tt);tt=setTimeout(async()=>{if(!tx.value.trim())return;
+  show(await (await fetch('/api/lang/translate?text='+encodeURIComponent(tx.value))).json())},250)});
+let qt;q.addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(dict,200)});
+async function load(){const s=await (await fetch('/api/lang')).json();
+  document.getElementById('meta').textContent=`${s.messages} agent messages · ${s.lexicon.length} words · ${Math.round(s.sealed_share*100)}% sealed`;
+  document.getElementById('forms').innerHTML=Object.entries(s.registers).map(([f,r])=>`<tr><td>${esc(f)}</td><td>${r.sent}</td><td>${Math.round(r.acted_share*100)}%</td><td>${pct(r.saving)}</td><td>${pct(r.byte_saving)}</td></tr>`).join('');
+  const c=await (await fetch('/api/netdata')).json();
+  document.getElementById('msgs').innerHTML=(c.recent||[]).filter(m=>m.lang).map(m=>`<tr><td>${esc(m.from)} → ${esc(m.to)}</td><td class=dim>${esc(m.lang)}${m.enc?' (sealed)':''}</td><td class=wire>${esc(m.wire)}</td><td><button data-id="${m.id}">Translate</button></td></tr>`).join('')||'<tr><td colspan=4 class=dim>No agent messages yet.</td></tr>'}
+document.getElementById('msgs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tr(b.dataset.id)});
+dict();load();setInterval(load,10000);
+</script>
+""")
+
+
 SKILLS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Skills & Reasoning — The Governor</title>
@@ -4026,6 +4317,8 @@ import admin_page as _admin_page                       # noqa: E402
 ADMIN_PAGE = _page(_admin_page.PAGE)
 UTOPIA_PAGE = _page(_utopia_page.PAGE)
 RESEARCH_PAGE = _page(_research_page.PAGE)
+import apps_page as _apps_page                         # noqa: E402
+APPS_PAGE = _page(_apps_page.PAGE)
 MODELS_PAGE = _page(_models_page.PAGE)
 IMPROVE_PAGE = _page(_improve_page.PAGE)
 

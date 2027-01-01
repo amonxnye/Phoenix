@@ -28,3 +28,7 @@ gov/archive/
 
 # the Software Mechanic's local record
 mechanic/data/
+
+# The agents' language key (gov/lingo.py) — a secret, never committed
+gov/lang.key
+lang.key

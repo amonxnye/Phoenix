@@ -106,7 +106,7 @@ the specification, and every article names its enforcing module.
 | Article | Rule | Code |
 |---|---|---|
 | **I** | The Vision governs. One goal, one score, one oracle. Only the human adopts; a met vision is consumed, never re-won. | `vision.py`, `sim_console.py` |
-| **II** | Agents are born by quorum, promoted on merit, retired *before* the overshooting spend. No immortals, no zombies, never reaped to empty. | `economy.py`, `sim_console.py` |
+| **II** | Agents are born by quorum, promoted on merit, and live on: a spent budget is renewed on the same identity, and only a human retires an agent. | `economy.py`, `lives.py` |
 | **III** | Limits are read before acting. The cap has one writer; a blocked action escalates **once**, naming the value, then mutes until it changes. | `governor.py`, `sim_console._breaker` |
 | **IV** | Irreversible actions stop at the gate. The wait is priced, re-routed if unanswered, and bounded by timeout. Reversible work never pauses. | `sim.py` interrupt, `sim_console.py` |
 | **V** | Remove the capability, don't police it. Workers run with no credentials, no network — and cannot edit the tests that judge them. | `workspace.py` |
@@ -114,6 +114,9 @@ the specification, and every article names its enforcing module.
 | **VII** | Nothing runs unseen. Every decision carries its why, inputs, authorizer, and measured outcome, traceable both ways. | `anchor.py` (decisions, `caused_by`) |
 | **VIII** | Runaway powers go to a Board with **disjoint evidence per seat** and a duty to escalate what it blocks. The Governor is scored on vision points per compute — zero movement caps at 3/10. | `board.py`, `sim_console._governor_report` |
 | **IX** | Inaction is an action, and it is gated too. Ten dead turns or a frozen score is a stall that names its binding constraint and escalates. | `sim_console.py` liveness |
+| **X** | The rules are versioned. Every decision records which model took it and which charter bound it. | `anchor.charter_text`, `anchor.reason_add` |
+| **XI** | The world improves itself, first with knowledge, then with code — and every improvement stops at the gate. | `improve.py`, `ideas.py`, `research.py` |
+| **XII** | The world grows toward utopia on its own ideas: civic works designed for its weakest quality, priced by the world. | `utopia.py`, `sim.utopia_state` |
 
 ### Amending it
 
@@ -133,11 +136,14 @@ git clone https://github.com/amonxnye/Phoenix.git
 cd Phoenix
 pip install -r requirements.txt
 
-# the acceptance suites (CI runs all four on every push)
+# the acceptance suites — 596 checks in all (CI is not running; run them by hand)
 python3 gov/verify.py          # 16 — runtime, gate, governor, durability
-python3 gov/verify_sim.py      # 151 — economy, upkeep, permanence, lineage, governance, evidence, retrieval, comms, substrate, archive, views, legibility, the map, the land, 3D
-python3 gov/verify_work.py     # 23 — real-work oracle, sandbox guards, worker loop
+python3 gov/verify_sim.py      # 338 — economy, upkeep, permanence, lineage, governance, evidence, retrieval, comms, substrate, archive, views, legibility, the map, the land, 3D
+python3 gov/verify_work.py     # 26 — real-work oracle, sandbox guards, worker loop
+python3 mechanic/verify_mechanic.py  # 216 — the Software Mechanic
+python3 gov/verify_studio.py   # 48 — agent app studio: checks, bounded repair, value matrix, sandboxed serving
 python3 gov/console_smoke.py   # headless console API smoke
+python3 gov/verify_lang.py     # 27 — the agents' own language: coining, compactness, sealing, choice, dictionary, translation
 
 # the live console
 python3 gov/sim_console.py --seed     # → http://127.0.0.1:8788
@@ -160,6 +166,48 @@ instrumented seam (`gov/brain.py`) that logs real tokens, latency, and errors:
 Deploying: [`DEPLOY.md`](DEPLOY.md) — a `Procfile` is included; the console reads
 `$PORT` and binds `0.0.0.0`.
 
+### Phoenix 2.0 — the office (`/v2`)
+
+`/v2` is the next version of the console, running beside the classic one. It is a live
+3D office (Three.js r188, `WebGPURenderer`, which falls back to WebGL 2 by itself) where
+every real agent has a desk, the Board meets in a glass room, the Chief Governor has a
+corner office, and irreversible actions wait at **your desk**. Nothing in it is scripted:
+one endpoint, `GET /api/v2/office` (`gov/office.py`), turns the engine's own records into
+what you see.
+
+| You see | From the engine |
+|---|---|
+| Desk size, badge and a "next rank" bar; a gold burst on promotion | roster tier, contribution, `economy.TIERS`, careers |
+| Books on the memory shelves; a gold arc to an agent when a decision used stored memory | `anchor.skills_top`, decisions' `derived_from` |
+| A one-line reason above each agent; the full reason, inputs and authoriser on click | `anchor.reasons_top` (the stated why, not hidden model reasoning) |
+| An agent walking to a colleague's desk with a speech bubble; a green pulse when the tip was acted on | the `internal` message thread, `anchor.comm_recent` `followed` |
+| Live ballots in the boardroom; the table glows with the result | Board vote messages |
+| A red beacon and Approve / Reject at your desk | pending irreversible units → `POST /api/resume` |
+| Apps on the workshop benches; the agents' own wire language in bubbles | `gov/studio.py`, `gov/lingo.py` (optional; read if present) |
+| Replay of recorded events from a chosen point | the same records, played back in order |
+
+The engine is vendored in `gov/pages/vendor/three-r188/` (no CDN); JavaScript under
+`gov/pages/` is served gzipped. `?q=low` forces the light mode used on small or slow
+devices. Test: `python3 gov/verify_v2.py`.
+
+**Two views.** `/v2` opens the **Atrium**: the goal is a glowing core, each agent is an orb
+that orbits closer as it adds value, its current reason floats above it, talk is light
+between orbs, the memory tree grows a branch per lesson, the Board is three pillars, and
+you stand on a balcony where decisions wait. `/v2?view=office` is the office above. Both
+share `gov/pages/v2/ui.js`: a narrator that says each event in one plain sentence, a
+legend ("What am I looking at?") and a recap (what moved the goal, what is stuck, what needs you).
+
+**The agency world** (`gov/agency.py`, on unless `AGENCY=0`). The agents run a content
+and marketing agency. Invented clients send briefs for emails, social posts and landing
+pages. The lightest-loaded agent writes the draft, a higher-ranked colleague reviews it
+against a fixed checklist (length, required words, no clichés, reading grade 8 or lower,
+plus per-kind rules such as one question and no links in an email), and failed drafts go
+back with the reasons. A draft that passes waits for you with its full text and checks;
+**Approve and send** records the delivery and pays the writer (`POST /api/v2/brief`).
+Nothing is sent outside Phoenix. While four drafts wait for you, no new briefs are taken.
+The older settlement world still runs underneath; the 2.0 screens hide its food, wood and
+gold activity.
+
 ### The console
 
 | Page | What you govern there |
@@ -170,6 +218,7 @@ Deploying: [`DEPLOY.md`](DEPLOY.md) — a `Procfile` is included; the console re
 | `/babylon` | **Night watch (Babylon.js)** — the settlement after dark: glowing windows, torchlight, fireflies and chimney smoke, moonlit water, a slow cinematic orbit until you take the controls. Same live data, different engine, same vendored-offline rule |
 | `/agents` | System health (stalls, burn, value per 1k compute), per-agent vitals & token math, gated Terminate, and the **Hall of Records** — every agent ever, permanently, with downloadable careers & health telemetry |
 | `/work` | **Real work**: the test suite as a progress bar, tasks derived from failing tests, a button that sends a live agent to fix the code — oracle-scored, auto-reverting |
+| `/apps` | **Studio**: web apps the agents chose to build. An agent with spare compute is offered the studio now and then and may decline. Fixed checks gate each app (no network code, no outside loads, size, script syntax); a finished app runs in a CSP sandbox with no network and no access to the console. A value matrix scores each app: value = people who opened it + 3 × other agents who chose to use it + 5 × apps built on it, and the builder earns contribution for each new agent user and each build on it. Limits: `STUDIO_DAILY_MAX` (8), `STUDIO_EVERY_TURNS` (100), one offer per agent per 6 h, 40 live apps; `STUDIO=0` turns it off |
 | `/chats` | Talk to any agent, the board, or the Chief Governor; watch votes narrated with live evidence (runway, momentum, affordability) |
 | `/flow` | **How decisions get made and whether they finish.** Authority shares over one denominator (every decision has exactly one), measured-vs-open, decisions per turn, effect lag in turns, per-actor accountability, and the Board's ledger kept on its *own* denominator — votes are not decisions |
 | `/network` | **Who talks to whom, and who is actually heard.** The ring is ordered by influence; offices sit at the centre. Line width is messages, brightness is tips the listener *acted on* — the moment that pays both agents. Plus addressed-vs-broadcast totals and messages per hour. A transcript proves a message was sent; this proves one was heard |
@@ -280,6 +329,9 @@ not try to make agents smarter. It tries to make an organization of them account
    roadmap.
 
 ## The documents
+
+**Where it stands:** [`docs/STATUS.md`](docs/STATUS.md) · [`docs/SRS.md`](docs/SRS.md) ·
+[`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) · [`docs/SRS-2.0.md`](docs/SRS-2.0.md) (Phoenix 2.0)
 
 [`CONSTITUTION.md`](CONSTITUTION.md) · [`SRS-Project-Phoenix-v2.md`](SRS-Project-Phoenix-v2.md) ·
 [`EVAL.md`](EVAL.md) · [`REALWORK.md`](REALWORK.md) · [`LINEAGE.md`](LINEAGE.md) ·

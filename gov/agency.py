@@ -1,0 +1,431 @@
+"""The Agency world — Phoenix as a content and marketing agency (Phoenix 2.0).
+
+Clients send BRIEFS: a social post, an email or a landing page, each with a topic,
+an audience, words it must include and a length. Agents write drafts, review each
+other's work, and revise. The law is the same as every Phoenix world:
+
+    the brief checklist is the oracle; sending to the client is the gate.
+
+- ``check()`` is deterministic: length, required words, banned clichés, reading
+  level, and rules for the kind of piece (an email needs a short subject and one
+  question; a landing page needs a headline and a call to action). No model judges
+  whether a draft is good enough: the checklist does.
+- A draft that passes goes to READY and waits for the human. Only the human's
+  approval marks it DELIVERED, because sending work to a client cannot be undone.
+  (No outside channel is wired yet: approval records the delivery; nothing leaves
+  the machine.)
+- Agents are the live fleet. The writer is credited with the brief's value when
+  it is delivered, the reviewer with a quarter, so promotions follow client work.
+- Every handoff is an addressed message, every assignment a decision with its
+  reason, every step a line in the agent's career. The 2.0 views read those.
+
+    agency.tick(turn, agent_ids)       # one step of work per turn
+    agency.briefs()                    # the job board
+    agency.ready()                     # what waits for the human
+    agency.decide(brief_id, "approve" | "reject")
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import time
+
+import anchor
+import economy
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+STATUSES = ("open", "drafting", "in review", "ready", "delivered", "rejected")
+MAX_ACTIVE = 5              # briefs in progress at once
+ARRIVE_EVERY = 4            # a new brief may arrive every N turns
+MAX_REVISIONS = 3
+LESSONS = {"length": "its word range", "required words": "every word the client asked for",
+           "no clichés": "stock phrases and cut them", "easy to read": "long words and long sentences",
+           "subject line": "a subject of one to four words", "one question": "exactly one question",
+           "no links": "links and remove them", "280 characters": "the 280-character limit",
+           "headline": "a headline of one to ten words", "call to action": "one clear call to action"}
+MAX_WAITING = 4             # drafts waiting for the human before new briefs pause
+CLICHES = ("i hope this finds you well", "game-changer", "game changer", "synergy", "revolutionary",
+           "cutting-edge", "cutting edge", "in today's fast-paced world", "unlock your potential",
+           "take it to the next level", "world-class", "best-in-class")
+CTAS = ("sign up", "get started", "book", "try", "start", "order", "visit", "join")
+GOAL_STEP = 10              # the goal is the next ten delivered briefs
+
+
+def _data_dir() -> str:
+    d = os.environ.get("GOV_DATA_DIR", "").strip()
+    if d:
+        try:
+            os.makedirs(d, exist_ok=True)
+            if os.access(d, os.W_OK):
+                return d
+        except OSError:
+            pass
+    return _HERE
+
+
+def _conn() -> sqlite3.Connection:
+    c = sqlite3.connect(os.path.join(_data_dir(), "agency.sqlite"), timeout=5.0)
+    c.execute("PRAGMA busy_timeout=5000")
+    return c
+
+
+def enabled() -> bool:
+    return os.environ.get("AGENCY", "1") != "0"
+
+
+_READY = False
+
+
+def init() -> None:
+    global _READY
+    if _READY:
+        return
+    c = _conn()
+    try:
+        c.execute("CREATE TABLE IF NOT EXISTS briefs("
+                  "id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT, kind TEXT, topic TEXT, "
+                  "audience TEXT, must TEXT, min_words INTEGER, max_words INTEGER, credits INTEGER, "
+                  "status TEXT DEFAULT 'open', writer TEXT DEFAULT '', reviewer TEXT DEFAULT '', "
+                  "draft TEXT DEFAULT '', checks TEXT DEFAULT '[]', revisions INTEGER DEFAULT 0, "
+                  "note TEXT DEFAULT '', created REAL, updated REAL)")
+        c.commit()
+    finally:
+        c.close()
+    _READY = True
+
+
+# ── clients and what they ask for (invented small businesses) ────────────────
+CLIENTS = [
+    {"name": "Harbor Lane Bakery", "contact": "Maya", "audience": "local families"},
+    {"name": "Brightpath Tutoring", "contact": "Dev", "audience": "parents of teenagers"},
+    {"name": "Kettle & Pine Coffee", "contact": "Sam", "audience": "remote workers nearby"},
+    {"name": "Summit Bike Repair", "contact": "Lena", "audience": "weekend cyclists"},
+    {"name": "Lumen Dental", "contact": "Omar", "audience": "busy adults"},
+    {"name": "Greenleaf Plant Shop", "contact": "Ivy", "audience": "new plant owners"},
+]
+BRIEF_KINDS = [
+    {"kind": "email", "min": 25, "max": 60, "credits": 120,
+     "topics": [("spring offer", ["offer", "this week"]), ("new opening hours", ["hours", "weekend"]),
+                ("loyalty card", ["card", "free"])]},
+    {"kind": "post", "min": 12, "max": 45, "credits": 60,
+     "topics": [("a customer story", ["thanks"]), ("a new product", ["new", "today"]),
+                ("a quick tip", ["tip"])]},
+    {"kind": "landing", "min": 40, "max": 110, "credits": 240,
+     "topics": [("a booking page", ["book", "minutes"]), ("a gift card page", ["gift", "easy"]),
+                ("a first visit page", ["first visit", "welcome"])]},
+]
+
+
+def _h(*parts) -> int:
+    return int(hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:8], 16)
+
+
+def new_brief(turn: int) -> int:
+    """A client sends a brief. Deterministic by count, so a run can be replayed."""
+    init()
+    c = _conn()
+    try:
+        n = c.execute("SELECT COUNT(*) FROM briefs").fetchone()[0]
+        cl = CLIENTS[n % len(CLIENTS)]
+        k = BRIEF_KINDS[_h("kind", n) % len(BRIEF_KINDS)]
+        topic, must = k["topics"][_h("topic", n) % len(k["topics"])]
+        now = time.time()
+        cur = c.execute("INSERT INTO briefs(client, kind, topic, audience, must, min_words, max_words, "
+                        "credits, created, updated) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (cl["name"], k["kind"], topic, cl["audience"], json.dumps(must),
+                         k["min"], k["max"], k["credits"], now, now))
+        bid = cur.lastrowid
+        c.commit()
+    finally:
+        c.close()
+    anchor.record(turn, "brief", f"{cl['name']} sent brief {bid}: {k['kind']} about {topic} "
+                                 f"for {cl['audience']} ({k['min']}–{k['max']} words, "
+                                 f"must say {', '.join(must)})")
+    return bid
+
+
+# ── the oracle: the brief checklist ─────────────────────────────────────────
+def _words(text: str) -> list[str]:
+    return re.findall(r"[A-Za-z0-9'’&-]+", text)
+
+
+def _syllables(word: str) -> int:
+    w = word.lower().strip("'’")
+    groups = re.findall(r"[aeiouy]+", w)
+    n = len(groups) - (1 if w.endswith("e") and len(groups) > 1 else 0)
+    return max(1, n)
+
+
+def grade(text: str) -> float:
+    """Flesch–Kincaid grade level (a standard readability formula)."""
+    words = _words(text)
+    sentences = max(1, len(re.findall(r"[.!?]+", text)))
+    if not words:
+        return 0.0
+    syl = sum(_syllables(w) for w in words)
+    return round(0.39 * len(words) / sentences + 11.8 * syl / len(words) - 15.59, 1)
+
+
+def check(brief: dict, text: str) -> list[dict]:
+    """Every rule the client set, as pass/fail with the reason. All must pass."""
+    body = text
+    lines = [ln for ln in text.strip().splitlines() if ln.strip()]
+    subject = ""
+    if brief["kind"] == "email" and lines and lines[0].lower().startswith("subject:"):
+        subject = lines[0][8:].strip()
+        body = "\n".join(lines[1:])
+    n = len(_words(body))
+    low = text.lower()
+    must = json.loads(brief["must"]) if isinstance(brief["must"], str) else brief["must"]
+    out = [
+        {"name": "length", "ok": brief["min_words"] <= n <= brief["max_words"],
+         "detail": f"{n} words (needs {brief['min_words']}–{brief['max_words']})"},
+        {"name": "required words", "ok": all(m.lower() in low for m in must),
+         "detail": "missing: " + ", ".join(m for m in must if m.lower() not in low) if not all(m.lower() in low for m in must) else "all present"},
+        {"name": "no clichés", "ok": not any(x in low for x in CLICHES),
+         "detail": ", ".join(x for x in CLICHES if x in low) or "none"},
+        {"name": "easy to read", "ok": grade(body) <= 8.0, "detail": f"grade {grade(body)} (needs 8 or lower)"},
+    ]
+    if brief["kind"] == "email":
+        sw = len(_words(subject))
+        out.append({"name": "subject line", "ok": 1 <= sw <= 4, "detail": f"{sw} words" if subject else "no 'Subject:' line"})
+        q = body.count("?")
+        out.append({"name": "one question", "ok": q == 1, "detail": f"{q} questions"})
+        out.append({"name": "no links", "ok": not re.search(r"https?://|www\.", low), "detail": "ok"})
+    elif brief["kind"] == "post":
+        out.append({"name": "fits a post", "ok": len(text) <= 280, "detail": f"{len(text)} characters (max 280)"})
+    elif brief["kind"] == "landing":
+        head = lines[0] if lines else ""
+        out.append({"name": "headline", "ok": 1 <= len(_words(head)) <= 10, "detail": f"{len(_words(head))} words"})
+        out.append({"name": "call to action", "ok": any(c in low for c in CTAS), "detail": "present" if any(c in low for c in CTAS) else "none"})
+    return out
+
+
+def passed(checks: list[dict]) -> bool:
+    return all(c["ok"] for c in checks)
+
+
+# ── writing: the model when one is configured, a plain template otherwise ───
+def _template(brief: dict, revision: int) -> str:
+    """The rule-based writer, used when no model is configured. Plain and checkable."""
+    must = json.loads(brief["must"])
+    cl = next((c for c in CLIENTS if c["name"] == brief["client"]), CLIENTS[0])
+    name, topic, aud = cl["name"], brief["topic"], brief["audience"]
+    # A first draft is not always right: about one in three drops a required word and
+    # runs long. The checklist catches it and the reviewer sends it back.
+    slip = revision == 0 and _h("slip", brief["id"]) % 3 == 0
+    words = must[:-1] if slip else must
+    pad = (" We have been on this street for many years and we care a great deal about every "
+           "single person who walks through our door on each and every day of the week.") if slip else ""
+    keys = f" It is about {' and '.join(words)}." if words else ""
+    if brief["kind"] == "email":
+        return (f"Subject: {topic.title()}\n\nHi there,\n\n{name} has news for {aud}. "
+                f"Our {topic} starts now.{keys}{pad}\n\nCould we save you a spot?")
+    if brief["kind"] == "post":
+        return f"{topic.capitalize()} from {name}, made for {aud}.{keys} Come and see us soon.{pad}"
+    return (f"{topic.title()} at {name}\n\nMade for {aud}. It takes a few minutes.{keys} "
+            f"No long forms. No waiting. Just pick a time that works for you. Our team will be ready to help you when you come in.{pad}\n\nBook now.")
+
+
+def _model_draft(brief: dict, note: str) -> str | None:
+    if os.environ.get("AGENCY_BRAIN", "1") == "0":
+        return None
+    try:
+        import brain
+        if not brain.available():
+            return None
+        must = ", ".join(json.loads(brief["must"]))
+        rules = {"email": "Start with 'Subject:' and 1 to 4 words. Ask exactly one question. No links.",
+                 "post": "At most 280 characters.",
+                 "landing": "First line is a headline of at most 10 words. End with a call to action such as 'Book now'."}[brief["kind"]]
+        prompt = (f"Write a {brief['kind']} for {brief['client']} about {brief['topic']} for {brief['audience']}. "
+                  f"Between {brief['min_words']} and {brief['max_words']} words. Must include: {must}. "
+                  f"{rules} Plain words, short sentences, no clichés. "
+                  + (f"Fix these problems from review: {note}. " if note else "")
+                  + "Reply with the text only.")
+        out = brain._chat([{"role": "user", "content": prompt}], 400, 0.7, "agency-draft")
+        return (out or "").strip() or None
+    except Exception:                           # noqa: BLE001 — the template is the fallback
+        return None
+
+
+def _revise(brief: dict) -> str:
+    """The rule-based writer's fix: a clean draft with every required word and no padding."""
+    return _template(brief, revision=1)
+
+
+# ── the job board ───────────────────────────────────────────────────────────
+def _rows(where: str = "", args: tuple = ()) -> list[dict]:
+    init()
+    c = _conn()
+    try:
+        c.row_factory = sqlite3.Row
+        return [dict(r) for r in c.execute("SELECT * FROM briefs " + where + " ORDER BY id", args)]
+    finally:
+        c.close()
+
+
+def _set(bid: int, **kw) -> None:
+    kw["updated"] = time.time()
+    c = _conn()
+    try:
+        c.execute(f"UPDATE briefs SET {', '.join(k + '=?' for k in kw)} WHERE id=?", (*kw.values(), bid))
+        c.commit()
+    finally:
+        c.close()
+
+
+def title(b: dict) -> str:
+    return f"{b['kind'].capitalize()}: {b['topic']} for {b['client']}"
+
+
+def briefs(limit: int = 30) -> list[dict]:
+    """The board the 2.0 views show: each brief with status, who has it and its checks."""
+    out = []
+    for b in _rows()[-limit:]:
+        ch = json.loads(b["checks"] or "[]")
+        out.append({"id": b["id"], "title": title(b), "status": "accepted" if b["status"] == "delivered" else b["status"],
+                    "agent": b["writer"], "reviewer": b["reviewer"], "client": b["client"], "kind": b["kind"],
+                    "credits": b["credits"], "revisions": b["revisions"],
+                    "checks_passed": sum(1 for c in ch if c["ok"]), "checks_total": len(ch)})
+    return out
+
+
+def ready() -> list[dict]:
+    """Drafts that passed the checklist and wait for the human to send them."""
+    out = []
+    for b in _rows("WHERE status='ready'"):
+        ch = json.loads(b["checks"] or "[]")
+        out.append({"unit_id": f"brief-{b['id']}", "brief_id": b["id"],
+                    "action": f"Send “{title(b)}” to the client ({len(ch)}/{len(ch)} checks passed, "
+                              f"{b['credits']} credits)",
+                    "draft": b["draft"], "checks": ch, "writer": b["writer"], "reviewer": b["reviewer"]})
+    return out
+
+
+def stats() -> dict:
+    rows = _rows()
+    delivered = sum(1 for b in rows if b["status"] == "delivered")
+    target = (delivered // GOAL_STEP + 1) * GOAL_STEP
+    return {"delivered": delivered, "rejected": sum(1 for b in rows if b["status"] == "rejected"),
+            "open": sum(1 for b in rows if b["status"] not in ("delivered", "rejected")),
+            "total": len(rows), "credits": sum(b["credits"] for b in rows if b["status"] == "delivered"),
+            "goal": f"Deliver {target} client briefs that pass the checklist",
+            "progress": round(100 * delivered / target)}
+
+
+# ── one turn of agency work ──────────────────────────────────────────────────
+def _say(a: str, b: str, body: str, intent: str = "request") -> None:
+    try:
+        anchor.msg_send("internal", f"{a} → {b}", body, to=b, intent=intent)
+    except Exception:                           # noqa: BLE001
+        pass
+
+
+def tick(turn: int, agents: list[str]) -> dict:
+    """Advance every brief one step. Returns what happened, for tests and logs."""
+    if not enabled() or not agents:
+        return {"skipped": True}
+    init()
+    did = {"arrived": 0, "assigned": 0, "drafted": 0, "reviewed": 0, "ready": 0, "returned": 0, "rejected": 0}
+    rows = _rows()
+    active = [b for b in rows if b["status"] in ("open", "drafting", "in review")]
+    waiting = sum(1 for b in rows if b["status"] == "ready")
+    # Back-pressure: while MAX_WAITING drafts wait for the human, take no new briefs.
+    # The binding constraint is then the human, and the views say so.
+    if len(active) < MAX_ACTIVE and waiting < MAX_WAITING and (turn % ARRIVE_EVERY == 0 or not rows):
+        new_brief(turn)
+        did["arrived"] += 1
+        rows = _rows()
+    load = {a: 0 for a in agents}
+    for b in rows:
+        if b["status"] in ("drafting", "in review") and b["writer"] in load:
+            load[b["writer"]] += 1
+    tiers = {r["agent"]: r["tier"] for r in economy.roster()}
+
+    for b in rows:
+        bid = b["id"]
+        if b["status"] == "open":
+            writer = min(agents, key=lambda a: (load.get(a, 0), _h(a, bid) % 97))
+            load[writer] = load.get(writer, 0) + 1
+            art = "an" if b["kind"][0] in "aeiou" else "a"
+            why = f"{b['client']} asked for {art} {b['kind']} about {b['topic']}; {writer} had the lightest load ({load[writer] - 1} briefs)"
+            anchor.reason_add(turn, "director", f"{writer} → write brief {bid}", why, authorized_by="policy")
+            anchor.career_add(writer, turn, "brief", f"took brief {bid}: {title(b)}")
+            _set(bid, status="drafting", writer=writer)
+            did["assigned"] += 1
+        elif b["status"] == "drafting" and b["writer"]:
+            writer = b["writer"]
+            if writer not in agents:                              # the writer retired: hand it on
+                _set(bid, status="open", writer="")
+                continue
+            text = _model_draft(b, b["note"]) or (_template(b, b["revisions"]) if not b["note"] else _revise(b))
+            others = [a for a in agents if a != writer]
+            reviewer = b["reviewer"] if b["reviewer"] in others else (
+                max(others, key=lambda a: (tiers.get(a, 0), -load.get(a, 0), _h(a, bid) % 97)) if others else writer)
+            n = len(_words(text))
+            if b["note"] and b["reviewer"]:
+                anchor.msg_follow(b["reviewer"], writer)             # the writer acted on the review
+            _say(writer, reviewer, f"{reviewer}, review my draft of brief {bid} ({b['kind']} for {b['client']}): {n} words", "request")
+            anchor.career_add(writer, turn, "draft", f"brief {bid} draft {b['revisions'] + 1}: {n} words")
+            _set(bid, status="in review", draft=text, reviewer=reviewer)
+            did["drafted"] += 1
+        elif b["status"] == "in review":
+            reviewer, writer = b["reviewer"], b["writer"]
+            ch = check(b, b["draft"])
+            anchor.msg_follow(writer, reviewer)                      # the reviewer took the request
+            ok = passed(ch)
+            fails = [f"{c['name']}: {c['detail']}" for c in ch if not c["ok"]]
+            if ok:
+                _say(reviewer, writer, f"{writer}, brief {bid} passes all {len(ch)} checks. Sending it up for approval.", "inform")
+                anchor.record(turn, "brief", f"brief {bid} ready for the human: {title(b)}")
+                anchor.reason_add(turn, reviewer, f"pass brief {bid}", f"all {len(ch)} checklist items pass", authorized_by="checklist")
+                _set(bid, status="ready", checks=json.dumps(ch), note="")
+                did["ready"] += 1
+            elif b["revisions"] + 1 >= MAX_REVISIONS:
+                _say(reviewer, writer, f"{writer}, brief {bid} still fails after {MAX_REVISIONS} drafts ({'; '.join(fails)}). Returning it to the client.", "inform")
+                anchor.record(turn, "brief", f"brief {bid} rejected after {MAX_REVISIONS} drafts: {'; '.join(fails)}")
+                _set(bid, status="rejected", checks=json.dumps(ch))
+                did["rejected"] += 1
+            else:
+                _say(reviewer, writer, f"{writer}, fix brief {bid}: {'; '.join(fails)}", "request")
+                anchor.career_add(reviewer, turn, "review", f"sent brief {bid} back: {'; '.join(fails)}")
+                _set(bid, status="drafting", checks=json.dumps(ch), note="; ".join(fails), revisions=b["revisions"] + 1)
+                for c in ch:                                         # each kind of miss becomes one shared lesson
+                    if not c["ok"]:
+                        anchor.skill_add(turn, f"Before review, check a {b['kind']} for {LESSONS.get(c['name'], c['name'])}.",
+                                         source=f"brief {bid}", trigger=f"agency:{b['kind']}:{c['name']}")
+                did["returned"] += 1
+            did["reviewed"] += 1
+    return did
+
+
+def decide(brief_id: int, decision: str, turn: int = -1) -> dict:
+    """The human gate. approve = deliver to the client (irreversible); reject = back to the writer."""
+    init()
+    rows = _rows("WHERE id=?", (brief_id,))
+    if not rows:
+        return {"ok": False, "error": "no such brief"}
+    b = rows[0]
+    if b["status"] != "ready":
+        return {"ok": False, "error": f"brief {brief_id} is {b['status']}, not waiting for you"}
+    if decision == "approve":
+        _set(brief_id, status="delivered")
+        if b["writer"]:
+            economy.credit(b["writer"], b["credits"])
+            anchor.career_add(b["writer"], turn, "delivered", f"brief {brief_id} delivered to {b['client']} (+{b['credits']} credits)")
+        if b["reviewer"] and b["reviewer"] != b["writer"]:
+            economy.credit(b["reviewer"], b["credits"] // 4)
+        anchor.reason_add(turn, "human", f"send brief {brief_id} to {b['client']}", "approved at the gate",
+                          authorized_by="human")
+        anchor.record(turn, "brief", f"you approved brief {brief_id}: delivered to {b['client']} (+{b['credits']} credits)")
+        return {"ok": True, "status": "delivered"}
+    if decision == "reject":
+        _set(brief_id, status="drafting", note="the human asked for another draft", revisions=b["revisions"] + 1)
+        anchor.record(turn, "brief", f"you sent brief {brief_id} back for another draft")
+        return {"ok": True, "status": "drafting"}
+    return {"ok": False, "error": "decision must be approve or reject"}
