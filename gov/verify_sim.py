@@ -535,6 +535,9 @@ try:
     _boot = open(os.path.join(HERE, "sim_console.py")).read()
     check("the boot restores the pending proposal and releases ideas stuck in voting",
           'json.loads(anchor.config_get("dev_proposal")' in _boot and "release_voting(keep=" in _boot)
+    _fresh = _boot.split("\nif _FRESH_WORLD:", 1)[1].split("\nelse:", 1)[0]
+    check("a fresh world, which drops the pending proposal, also sends its voting idea back to the queue",
+          "_set_dev_proposal(None)" in _fresh and "release_voting(" in _fresh)
     _turn_src = __import__("inspect").getsource(SC._one_turn)
     check("a proposal the Board voted against is set aside after the IV.7 wait — it no longer blocks every new development",
           'not prop.get("board_approved")' in _turn_src and "board rejection stood" in _turn_src)
@@ -1855,9 +1858,9 @@ try:
     os.environ["BRAIN_BASE_URL"], os.environ["BRAIN_MODEL"] = "https://api.ripaplatform.com/v1/", ""
     check("the api. gateway keeps its own default model with a trailing slash too",
           B.provider()["model"] == B.DEFAULT_MODEL)
-    _calls = []
+    _calls, _keys = [], []
     _uo = B.netretry.urlopen
-    B.netretry.urlopen = lambda req, **kw: _calls.append(req.full_url) or (_ for _ in ()).throw(OSError("offline"))
+    B.netretry.urlopen = lambda req, **kw: (_calls.append(req.full_url), _keys.append(kw.get("key"))) and (_ for _ in ()).throw(OSError("offline"))
     try:
         B.gateway_status({"kind": "openai", "base_url": "https://svc.ripaplatform.com/v1",
                           "key": "k", "model": "ridelink-chat"})
@@ -1865,6 +1868,8 @@ try:
         B.netretry.urlopen = _uo
     check("the compute readout works for a service name, read from the api. host",
           _calls[:1] == ["https://api.ripaplatform.com/healthz"], str(_calls))
+    check("the readout's failures count against the api. host it reads, never the svc. host that serves chat",
+          _keys[:1] == ["api.ripaplatform.com"], str(_keys))
     os.environ.pop("BRAIN_BASE_URL"); os.environ["BRAIN_MODEL"] = "llama3.1:8b"
     # DeepSeek as the runtime backup: a call the gateway fails is made once more on DeepSeek
     import openai as _oa

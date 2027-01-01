@@ -363,7 +363,7 @@ def gateway_status(p: dict | None = None) -> dict:
                            ("ps", "/api/ps"), ("tags", "/api/tags")):
             req = urllib.request.Request(api_root + path, headers=hdr)
             with netretry.urlopen(req, timeout=15, what=f"gateway {name}", retries=1,
-                                  idempotent=True, key=_host(p)) as r:
+                                  idempotent=True, key=_host({"base_url": api_root})) as r:
                 out[name] = _json_mod.loads(r.read() or b"{}")
     except Exception as e:                        # noqa: BLE001 — a readout reports, never raises
         return {"error": f"{type(e).__name__}: {str(e)[:160]}"}
