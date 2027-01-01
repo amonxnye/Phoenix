@@ -2511,9 +2511,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_page_file("babylon.html")
         if _route.startswith("/pages/"):
             return self._serve_page_file(_route[len("/pages/"):])
-        if _route in ("/v2", "/v2/"):              # Phoenix 2.0 — the office
+        if _route in ("/v2", "/v2/"):              # Phoenix 2.0: the work board; the 3D views on ?view=
             self._count_view()
-            return self._serve_page_file("v2/index.html")
+            _q = self.path.split("?", 1)[1] if "?" in self.path else ""
+            return self._serve_page_file("v2/index.html" if "view=" in _q else "v2/board.html")
         if _route == "/api/v2/office":
             self._visitor()
             return self._send(200, json.dumps(office.payload(_snapshot(), office.feed(
@@ -3170,32 +3171,56 @@ NAV_GROUPS = (
     (("/models", "Models"), ("/mechanic", "Mechanic"), ("/improve", "Self-improvement"),
      ("/research", "Research"), ("/admin", "Admin")),
 )
-NAV = ('<nav class=gnav aria-label="Phoenix"><a class=brand href="/">Phoenix</a><i></i>'
-       + "<i></i>".join("".join(f'<a data-g={n} href="{h}">{t}</a>' for h, t in g) for n, g in enumerate(NAV_GROUPS, 1))
-       + "</nav><script>(function(){var p=location.pathname.replace(/\\/$/,'')||'/';"
+# The menu a person sees is five places: the work board, the team, the clients, the apps,
+# and More. Every older page still lives under More, in its group, so nothing is lost.
+NAV_MAIN = (("/v2#work", "Work"), ("/v2#team", "Team"), ("/v2#clients", "Clients"), ("/v2#apps", "Apps"))
+NAV_GROUP_NAMES = ("The world", "The team", "Rules", "System")
+NAV = ('<nav class=gnav aria-label="Phoenix"><a class=brand href="/v2">Phoenix</a>'
+       + "".join(f'<a class=gm href="{h}">{t}</a>' for h, t in NAV_MAIN)
+       + '<details class=gmore><summary>More</summary><div class=gpop>'
+       + "".join(f'<div><b>{NAV_GROUP_NAMES[n - 1]}</b>'
+                 + "".join(f'<a data-g={n} href="{h}">{t}</a>' for h, t in g) + "</div>"
+                 for n, g in enumerate(NAV_GROUPS, 1))
+       + '<div><b>Live views</b><a data-g=1 href="/v2?view=atrium">Atrium, in 3D</a>'
+       '<a data-g=1 href="/v2?view=office">Office, in 3D</a><a data-g=4 href="/">Classic home</a></div>'
+       + "</div></details></nav><script>(function(){var p=location.pathname.replace(/\\/$/,'')||'/';"
        "document.querySelectorAll('.gnav a').forEach(function(a){"
-       "if(a.getAttribute('href')===p)a.setAttribute('aria-current','page')})})()</script>")
+       "if(a.getAttribute('href')===p){a.setAttribute('aria-current','page');"
+       "if(a.closest('.gmore'))a.closest('.gmore').classList.add('cur')}});"
+       "document.addEventListener('click',function(e){var m=document.querySelector('.gmore');"
+       "if(m&&m.open&&!m.contains(e.target))m.open=false})})()</script>")
 _ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
          "stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E{}%3C/svg%3E")
 NAV_CSS = (
-    # A light, frosted bar. Each group of pages has its own colour, so the world, the
-    # team, the rules and the machinery read apart at a glance.
-    ".gnav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:2px;height:52px;padding:0 24px;"
-    "background:rgba(255,255,255,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);"
-    "border-bottom:1px solid rgba(0,0,0,.08);overflow-x:auto;scrollbar-width:none;"
-    "font:500 13px/16px var(--sans,-apple-system,BlinkMacSystemFont,system-ui,sans-serif)}"
-    ".gnav::-webkit-scrollbar{display:none}"
-    ".gnav a{--c:var(--blue,#0066cc);flex:none;color:var(--dim,#6e6e73);text-decoration:none;padding:6px 10px;border-radius:16px;"
-    "font-weight:400;transition:color .15s ease,background-color .15s ease}"
-    ".gnav a[data-g='1']{--c:var(--green,#1f7a35)}.gnav a[data-g='2']{--c:var(--blue,#0066cc)}"
-    ".gnav a[data-g='3']{--c:var(--gold,#b25000)}.gnav a[data-g='4']{--c:var(--purple,#8944ab)}"
-    ".gnav a:hover{color:var(--c)}"
-    ".gnav a[aria-current=page]{color:#fff;background:var(--c)}"
-    ".gnav .brand{display:flex;align-items:center;gap:8px;color:var(--ink,#1d1d1f);font-weight:600;font-size:15px;margin-right:12px;padding-left:0}"
-    ".gnav .brand:before{content:'';width:18px;height:18px;border-radius:6px;"
+    # A light, frosted bar with five places. Under More, each group of older pages has
+    # its own colour, so the world, the team, the rules and the machinery read apart.
+    ".gnav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:4px;height:56px;padding:0 24px;"
+    "background:rgba(245,245,247,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);"
+    "border-bottom:1px solid rgba(0,0,0,.08);"
+    "font:500 14px/18px var(--sans,-apple-system,BlinkMacSystemFont,system-ui,sans-serif)}"
+    ".gnav a{text-decoration:none}"
+    ".gnav .gm,.gmore>summary{flex:none;color:var(--ink,#1d1d1f);padding:6px 14px;border-radius:980px;"
+    "transition:background-color .15s ease}"
+    ".gnav .gm:hover,.gmore>summary:hover{background:rgba(0,0,0,.05)}"
+    ".gnav .gm[aria-current=page],.gmore.cur>summary{background:var(--ink,#1d1d1f);color:#fff}"
+    ".gnav .brand{display:flex;align-items:center;gap:8px;color:var(--ink,#1d1d1f);font-weight:600;font-size:17px;margin-right:16px}"
+    ".gnav .brand:before{content:'';width:22px;height:22px;border-radius:7px;"
     "background:conic-gradient(from 200deg,#ff9f0a,#ff375f,#bf5af2,#0a84ff,#30d158,#ff9f0a)}"
-    ".gnav .brand:hover,.gnav .brand[aria-current]{background:none;color:var(--ink,#1d1d1f)}"
-    ".gnav i{flex:none;width:1px;height:16px;background:rgba(0,0,0,.1);margin:0 8px}"
+    ".gmore{position:relative}.gmore>summary{list-style:none;cursor:pointer}.gmore>summary::-webkit-details-marker{display:none}"
+    ".gmore>summary:after{content:'';display:inline-block;width:6px;height:6px;margin-left:8px;border:solid currentColor;"
+    "border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-3px);opacity:.6}"
+    ".gpop{position:absolute;top:44px;left:0;display:grid;grid-template-columns:repeat(5,max-content);gap:24px;padding:20px 24px;"
+    "background:#fff;border-radius:18px;box-shadow:0 2px 4px rgba(0,0,0,.05),0 12px 32px rgba(0,0,0,.12)}"
+    ".gpop div{display:flex;flex-direction:column;gap:2px}"
+    ".gpop b{font-size:12px;font-weight:500;color:var(--dim,#6e6e73);margin-bottom:4px}"
+    ".gpop a{--c:var(--blue,#0066cc);color:var(--ink,#1d1d1f);font-weight:400;padding:4px 0;white-space:nowrap}"
+    ".gpop a[data-g='1']{--c:var(--green,#1f7a35)}.gpop a[data-g='2']{--c:var(--blue,#0066cc)}"
+    ".gpop a[data-g='3']{--c:var(--gold,#b25000)}.gpop a[data-g='4']{--c:var(--purple,#8944ab)}"
+    ".gpop a:hover,.gpop a[aria-current=page]{color:var(--c)}"
+    ".gpop a[aria-current=page]{font-weight:600}"
+    "@media (max-width:760px){.gnav{padding:0 12px;gap:0}.gnav .brand{font-size:0;gap:0;margin-right:8px}"
+    ".gnav .gm,.gmore>summary{padding:6px 10px}.gmore{position:static}"
+    ".gpop{position:fixed;top:60px;left:12px;right:12px;grid-template-columns:1fr 1fr;gap:16px}}"
     ":focus-visible{outline:3px solid rgba(0,113,227,.5);outline-offset:2px}"
 )
 _SHARED_CSS = NAV_CSS + (

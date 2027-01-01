@@ -130,7 +130,7 @@ body.nothoughts .lbl .t{display:none}
 @media (max-width:820px){
   #top{gap:8px;padding:0 12px;height:52px}
   .stats{display:none}
-  .hbtn#recapBtn,.classic:last-child{display:none}
+  .hbtn#recapBtn,#viewSwitch{display:none}
   .vision{min-width:0}
   .brand b{display:none}
   .hbtn .long{display:none} .hbtn .short{display:inline}
