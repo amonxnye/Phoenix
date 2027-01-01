@@ -6,3 +6,5 @@ langgraph-checkpoint-sqlite==3.1.1
 openai>=1.30,<2
 # Deep tracing (Article VII.3). Only active when LANGSMITH_TRACING=true.
 langsmith>=0.1
+# Agent-to-agent sealed messages (gov/lingo.py, AES-GCM). Without it, agents simply cannot choose the sealed form.
+cryptography>=44
