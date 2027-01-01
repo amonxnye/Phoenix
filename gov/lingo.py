@@ -9,9 +9,9 @@ them do three more things, all measured and all on the record:
 
 2. CHOOSE A FORM for each addressed message:
      en          plain English, as before
-     px-1        the compact protocol: known phrases replaced by tokens. The first
-                 time a pair uses a token, the sender adds a gloss {§strq=send the revised quote},
-                 so the receiver always understands. The pair then knows the word.
+     px-1        the compact protocol: dictionary phrases replaced by tokens. Every
+                 agent reads the shared dictionary, so no word is explained inline.
+                 If no word makes a message shorter, it goes in English instead.
      px-1+seal   px-1, then encrypted (AES-CCM, 8-byte tag) under a key only that
                  pair shares. Other agents on the channel see ciphertext. It costs
                  no extra model tokens: the receiver decrypts in code before any model
@@ -55,6 +55,8 @@ LEXICON_MAX = 200
 EXPLORE = 0.15            # how often a sender tries a form at random
 COST_WEIGHT = 0.5         # how much a token costs against being acted on
 PRIOR_RATIO = {"en": 1.0, PROTO: 0.8, PROTO + "+seal": 0.8}   # before any data
+# A chosen px-1 form falls back to English (recorded as "en" / "en+seal") when no
+# dictionary word makes the message shorter: no message ever costs more than English.
 TAG = 8                   # AES-CCM tag bytes: 64-bit authentication, half of GCM's overhead
 
 _STOP = {"the", "a", "an", "to", "of", "and", "or", "is", "it", "in", "on", "for",
@@ -75,8 +77,6 @@ def _init() -> bool:
                       "phrase TEXT UNIQUE, coined_by TEXT, ts REAL, uses INT DEFAULT 0)")
             c.execute("CREATE TABLE IF NOT EXISTS lang_ngrams(phrase TEXT PRIMARY KEY, "
                       "n INT DEFAULT 0)")
-            c.execute("CREATE TABLE IF NOT EXISTS lang_known(pair TEXT, token TEXT, "
-                      "PRIMARY KEY(pair, token))")
             c.execute("CREATE TABLE IF NOT EXISTS lang_msgs(msg_id INTEGER PRIMARY KEY, "
                       "sender TEXT, receiver TEXT, form TEXT, wire TEXT, enc INT, "
                       "tok_plain INT, tok_wire INT, understood INT, why TEXT, ts REAL, "
@@ -230,19 +230,16 @@ def _lexicon(c) -> list[tuple[str, str]]:
 
 
 def encode(c, a: str, b: str, text: str) -> tuple[str, list[str]]:
-    """English → px-1. Returns (wire, tokens used). Glosses words the pair lacks."""
-    known = {t for (t,) in c.execute("SELECT token FROM lang_known WHERE pair=?",
-                                     (_pair(a, b),))}
-    used, gloss, out = [], [], text
+    """English → px-1. Returns (wire, tokens used). No glosses: every agent reads the
+    shared dictionary, so a word never has to be explained inside a message. (Per-pair
+    glosses were the live token leak: with 12 agents there are 66 pairs, and most
+    messages paid to explain a word the fleet already had.)"""
+    used, out = [], text
     for token, phrase in _lexicon(c):
         pat = re.compile(r"\b" + re.escape(phrase).replace(r"\ ", r"\s+") + r"\b", re.I)
         if pat.search(out):
             out = pat.sub(SIGIL + token, out)
             used.append(token)
-            if token not in known:
-                gloss.append(f"{SIGIL}{token}={phrase}")
-    if gloss:
-        out += " {" + "; ".join(gloss) + "}"
     return out, used
 
 
@@ -270,11 +267,13 @@ def privacy(uid: str) -> float:
 
 
 def _record(c, sender: str) -> dict:
-    """Per form, for this sender: sent, acted on, and average token ratio."""
+    """Per form, over this sender's last 200 messages: sent, acted on, and average
+    token ratio. A recent window, so a sender adapts when the language changes."""
     rows = c.execute(
         "SELECT l.form, COUNT(*), SUM(COALESCE(m.followed, 0)), "
         "AVG(CAST(l.tok_wire AS REAL) / l.tok_plain) FROM lang_msgs l "
-        "LEFT JOIN messages m ON m.id = l.msg_id WHERE l.sender=? GROUP BY l.form",
+        "LEFT JOIN messages m ON m.id = l.msg_id WHERE l.msg_id IN (SELECT msg_id FROM "
+        "lang_msgs WHERE sender=? ORDER BY msg_id DESC LIMIT 200) GROUP BY l.form",
         (sender,)).fetchall()
     return {f: {"sent": n, "acted": int(a or 0), "ratio": r} for f, n, a, r in rows}
 
@@ -315,14 +314,17 @@ def speak(msg_id: int, sender: str, receiver: str, body: str, rng=random) -> dic
             coined = _observe_and_coin(c, sender, receiver, body)
             form, why = choose(c, sender, rng)
             wire, used = (body, []) if form == "en" else encode(c, sender, receiver, body)
+            if used and tokens(wire) >= tokens(body):
+                wire, used = body, []             # the rule: never cost more than English
+            if form != "en" and not used:         # nothing compressed: say what was sent
+                form = "en+seal" if form.endswith("+seal") else "en"
+                why += "; no word saved tokens, sent English"
             read = wire                           # what a model would read after decryption
             seed = _seed(c, msg_id)
             if form.endswith("+seal"):
                 wire = seal(sender, receiver, wire, seed)
-            ok = form == "en" or _norm(decode(c, sender, receiver, wire, seed)) == _norm(body)
+            ok = not used and not form.endswith("+seal") or _norm(decode(c, sender, receiver, wire, seed)) == _norm(body)
             if ok and used:
-                c.executemany("INSERT OR IGNORE INTO lang_known(pair, token) VALUES(?,?)",
-                              [(_pair(sender, receiver), t) for t in used])
                 c.executemany("UPDATE lang_lexicon SET uses = uses + 1 WHERE token=?",
                               [(t,) for t in used])
             if coined:

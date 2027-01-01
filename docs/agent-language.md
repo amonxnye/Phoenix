@@ -7,7 +7,8 @@ Phoenix agents can build their own vocabulary and choose, message by message, ho
 1. **Coin words.** When a phrase appears in agent-to-agent messages three times, the next agent to say it coins a short token. For example, "send the revised quote" becomes `§strq`. The lexicon records who coined each word, when, and how often it is used. Phrases that contain an agent's name are not coined.
 2. **Choose a form** for each addressed message:
    - `en`: plain English.
-   - `px-1`: known phrases replaced by tokens. The first time a pair uses a word, the sender adds a gloss (`{§strq=send the revised quote}`), so the receiver always understands.
+   - `px-1`: dictionary phrases replaced by tokens. Every agent reads the shared dictionary, so no word is explained inside a message.
+   - If no word makes a message shorter, the message goes in English instead (recorded as `en`, or `en+seal` when sealed). No message costs more model tokens than its English.
    - `px-1+seal`: px-1, then encrypted with AES-CCM (8-byte tag). Each pair of agents has its own key, so other agents see only ciphertext. The nonce is derived from the message id and time, so it is not sent. A sealed message costs no extra model tokens: the receiver decrypts in code, and a model only ever reads the px-1 text. The cost is bytes on the channel, reported separately.
 3. **Weigh the choice.** The sender scores each form on what it has measured for itself: how often the receiver acted on messages in that form (effectiveness), tokens used compared with English (efficiency), and its own privacy preference (fixed at birth from its name). 15% of the time it tries a form at random, so it keeps learning.
 4. **Prove it was understood.** Every encoded message is decoded the way the receiver would decode it. `understood` is true only when the result matches the English.
@@ -24,6 +25,10 @@ The `messages` table keeps the plain-English body. Every page, the human gate an
 ## Keys
 
 The master key comes from `PHOENIX_LANG_KEY` (base64, 32 bytes). If it is not set, a key file `lang.key` is created in the data folder with owner-only permissions. The key is never stored in the database and is ignored by git. Pair keys are HMAC-SHA256 of the master key and the pair's names. If the `cryptography` package is missing, the sealed form is not offered and the rest still works.
+
+## The token leak fixed on 2027-01-01
+
+The first version added a gloss the first time each pair of agents used a word. The live fleet has 12 agents, which is 66 pairs, so most messages paid to explain a word the fleet already knew. The live panel showed -30 tokens saved. In a 300-message replay of agency messages, glosses cost 459 tokens and 180 messages were longer than English. After the fix, no message is longer than English and the same replay saves 1,045 tokens (about 21%).
 
 ## Limits
 
