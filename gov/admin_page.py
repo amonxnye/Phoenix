@@ -7,13 +7,13 @@ PAGE = """<!doctype html><html lang=en><meta charset=utf-8>
 <title>Admin — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 nav.tabs{display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line)}
 nav.tabs a{padding:4px 8px;border-radius:6px;color:var(--dim)}
-nav.tabs a:hover{color:var(--ink);background:rgba(240,230,210,.05)}
+nav.tabs a:hover{color:var(--ink);background:rgba(0,0,0,0.03)}
 main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .card h2{font-size:11px;color:var(--dim);margin:0;padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
@@ -30,16 +30,16 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .chart{padding:12px 16px}.chart svg{width:100%;height:170px;display:block}
 .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:11px;color:var(--dim);padding:0 16px 8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle}
-button{font:inherit;padding:4px 12px;border-radius:6px;border:1px solid var(--line);cursor:pointer;background:#26200f;color:var(--ink)}
-button.no{border-color:#5b2a1a;background:#2a140f;color:var(--alert)}button:disabled{opacity:.5;cursor:default}
-input,select,textarea{background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
+button{font:inherit;padding:4px 12px;border-radius:6px;border:1px solid var(--line);cursor:pointer;background:#f0f0ee;color:var(--ink)}
+button.no{border-color:#f2d8d0;background:#f6e9e6;color:var(--alert)}button:disabled{opacity:.5;cursor:default}
+input,select,textarea{background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px}
 .dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;padding:12px 16px}
 .dl a,.dl button{display:block;border:1px solid var(--line);border-radius:8px;padding:8px 12px;text-align:left}
 .dl small{display:block;color:var(--dim);font-size:10px}
 .j{padding:12px 16px;border-bottom:1px solid var(--line)}.j b{color:var(--gold)}.j .k{font-size:10px;border:1px solid var(--line);border-radius:6px;padding:0 8px;margin-right:8px;color:var(--dim)}
 .j p{margin:4px 0 0;white-space:pre-wrap;color:var(--ink)}
-.danger{border-color:#5b2a1a}.danger h2{color:var(--alert)}
+.danger{border-color:#f2d8d0}.danger h2{color:var(--alert)}
 pre{margin:0;padding:12px 16px;font-size:11px;white-space:pre-wrap;color:var(--dim)}
 </style>
 <header><h1>Admin</h1>
@@ -53,7 +53,7 @@ pre{margin:0;padding:12px 16px;font-size:11px;white-space:pre-wrap;color:var(--d
 <div class=card id=compute><h2>Compute over time <em><select id=hours><option value=24>24 h</option><option value=48 selected>48 h</option><option value=168>7 days</option><option value=720>30 days</option></select></em></h2>
 <div class=kpi id=ckpi></div>
 <div class=chart><svg id=chart viewBox="0 0 1000 170" preserveAspectRatio=none></svg></div>
-<div class=legend><span><i style="background:#c9a227"></i>model tokens / h</span><span><i style="background:#c0392b"></i>wasted on failed calls</span><span><i style="background:#22c55e"></i>contribution per 1k agent compute</span></div>
+<div class=legend><span><i style="background:#9d7e1b"></i>model tokens / h</span><span><i style="background:#992a1f"></i>wasted on failed calls</span><span><i style="background:#18a04a"></i>contribution per 1k agent compute</span></div>
 <div class=scroll style="max-height:300px"><table id=purposes></table></div>
 <div class=note>Model tokens are real calls to the brain (every one in the permanent call log). Agent compute is the simulated budget the villagers burn; contribution is what it bought. "Per outcome" divides model tokens by research entries, queued ideas and adopted developments in the window.</div></div>
 
@@ -147,10 +147,10 @@ function chart(hourly){
   const x=h=>P+(h.hour-t0)/span*(W-2*P-bw);
   let s='';
   for(const h of hourly){const y=H-P-(H-2*P)*h.model_tokens/mx,yw=H-P-(H-2*P)*h.wasted_prompt/mx;
-    s+=`<rect x=${x(h)} y=${y} width=${bw} height=${H-P-y} fill="#c9a227" opacity=.8><title>${when(h.hour)}: ${h.model_tokens.toLocaleString()} tokens, ${h.calls} calls, ${h.errors} errors</title></rect>`;
-    if(h.wasted_prompt)s+=`<rect x=${x(h)} y=${yw} width=${bw} height=${H-P-yw} fill="#c0392b"/>`}
+    s+=`<rect x=${x(h)} y=${y} width=${bw} height=${H-P-y} fill="#9d7e1b" opacity=.8><title>${when(h.hour)}: ${h.model_tokens.toLocaleString()} tokens, ${h.calls} calls, ${h.errors} errors</title></rect>`;
+    if(h.wasted_prompt)s+=`<rect x=${x(h)} y=${yw} width=${bw} height=${H-P-yw} fill="#992a1f"/>`}
   const pts=hourly.filter(h=>h.agent_compute).map(h=>`${x(h)+bw/2},${H-P-(H-2*P)*h.contribution_per_1k_compute/me}`).join(' ');
-  if(pts)s+=`<polyline points="${pts}" fill=none stroke="#22c55e" stroke-width=2 vector-effect=non-scaling-stroke />`;
+  if(pts)s+=`<polyline points="${pts}" fill=none stroke="#18a04a" stroke-width=2 vector-effect=non-scaling-stroke />`;
   $('chart').innerHTML=s;
 }
 async function compute(){

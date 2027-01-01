@@ -6,8 +6,8 @@ PAGE = """<!doctype html><html lang=en><meta charset=utf-8>
 <title>Apps — Phoenix</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
@@ -22,8 +22,8 @@ main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .row .act{grid-row:1/3;grid-column:2;display:flex;gap:8px;align-items:start}
 .checks{grid-column:1/3;font-size:11px;color:var(--dim)}
 .st{font-size:11px;padding:0 8px;border:1px solid var(--line);border-radius:4px}
-.st.done{color:#22c55e}.st.failed,.st.removed{color:#f87171}.st.idea,.st.building,.st.testing{color:var(--gold)}
-button{font:inherit;font-size:12px;color:var(--ink);background:#241f0f;border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer}
+.st.done{color:#18a04a}.st.failed,.st.removed{color:#b51717}.st.idea,.st.building,.st.testing{color:var(--gold)}
+button{font:inherit;font-size:12px;color:var(--ink);background:#f0f0ef;border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer}
 #view{display:none}#view iframe{width:100%;height:520px;border:0;background:#fff;display:block}
 #res{color:var(--dim);font-size:12px}
 table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 16px;border-bottom:1px solid var(--line);text-align:right}

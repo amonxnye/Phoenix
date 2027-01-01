@@ -234,8 +234,23 @@ try:
             time.sleep(0.5)
     time.sleep(7)                                   # let a couple of turns run
     st, h, body = get("/v2")
-    check("/v2 serves the page", st == 200 and b"three.webgpu.js" in body)
-    check("/v2 has a page title", "<title>Phoenix 2.0</title>".encode() in body and b"/pages/v2/main.js" in body)
+    check("/v2 serves the work board", st == 200 and b"/pages/v2/board.js" in body and b"three.webgpu.js" not in body)
+    check("the board's menu is five places, with the 3D views under More",
+          all(x in body for x in (b'href="#work"', b'href="#team"', b'href="#clients"', b'href="#apps"', b"<summary>More</summary>",
+                                  b'href="/v2?view=atrium"', b'href="/v2?view=office"')))
+    st, h, body = get("/v2?view=atrium")
+    check("/v2?view=atrium serves the 3D page", st == 200 and b"three.webgpu.js" in body)
+    check("the 3D page has a title and a way back to the board",
+          "<title>Phoenix 2.0</title>".encode() in body and b"/pages/v2/main.js" in body and b'href="/v2"' in body)
+    st, h, body = get("/v2?view=office")
+    check("/v2?view=office serves the 3D page", st == 200 and b"three.webgpu.js" in body)
+    st, h, body = get("/pages/v2/board.js")
+    check("the board reads the same feed and the same gate as the 3D views",
+          st == 200 and b"/api/v2/office" in body and b"/api/v2/brief" in body and b"X-Console-Token" in body)
+    check("the board groups work as Needs you, In progress and Done",
+          all(x in body for x in (b"'Needs you'", b"'In progress'", b"'Done'")))
+    st, h, body = get("/pages/v2/board.css")
+    check("board stylesheet", st == 200 and h.get("Content-Type", "").startswith("text/css"))
     st, h, body = get("/api/v2/office")
     d = json.loads(body)
     want = {"turn", "vision", "world", "spend", "agents", "board", "gate", "feed", "decisions", "memory",

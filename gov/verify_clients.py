@@ -160,7 +160,11 @@ try:
     check("with no token on the server, nobody can list clients", st == 403)
     js = urllib.request.urlopen(base + "/pages/v2/clients.js", timeout=20).read()
     page = urllib.request.urlopen(base + "/v2", timeout=20).read()
-    check("/v2 has the Clients button and serves clients.js", b"clientsBtn" in page and b"/api/v2/clients" in js)
+    board = urllib.request.urlopen(base + "/pages/v2/board.js", timeout=20).read()
+    page3d = urllib.request.urlopen(base + "/v2?view=office", timeout=20).read()
+    check("/v2 opens Clients from the menu, with your own clients and the new-brief form",
+          b'href="#clients"' in page and b"/api/v2/clients" in board and b"/api/v2/client'" in board)
+    check("the 3D page keeps the Clients button and serves clients.js", b"clientsBtn" in page3d and b"/api/v2/clients" in js)
 finally:
     proc.terminate()
     proc.wait(timeout=10)

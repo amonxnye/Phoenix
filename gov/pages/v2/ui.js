@@ -11,13 +11,17 @@ export const LOW = Q.get('q') === 'low' || (Q.get('q') !== 'high' && (innerWidth
 export const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const POLL_MS = 2500;
 
+// Daylight colours: every kind of thing has its own hue, and every agent its own.
 export const C = {
-  gold: 0xe0b252, green: 0x7cc47f, red: 0xe0654f, blue: 0x7fb3d5, amber: 0xf0a23a, grey: 0x8a8070,
-  villager: 0x7fb3d5, foreman: 0xe0b252, delegate: 0xd98b5f, steward: 0xc48bd9, leader: 0xf1e6d4,
-  Prudence: 0x5fb3a1, Growth: 0x8bc34a, Ledger: 0xd4a94a, chief: 0xa78bfa, herald: 0xe0654f,
+  gold: 0xff9f0a, green: 0x34c759, red: 0xff3b30, blue: 0x0a84ff, amber: 0xff9500, grey: 0xaeaeb2, pink: 0xff2d55,
+  villager: 0x0a84ff, foreman: 0xff9500, delegate: 0xff2d55, steward: 0xaf52de, leader: 0x5856d6,
+  Prudence: 0x30b0c7, Growth: 0x34c759, Ledger: 0xffcc00, chief: 0xaf52de, herald: 0xff3b30,
 };
 export const css = (hex) => '#' + hex.toString(16).padStart(6, '0');
 export const roleColor = (role) => C[role] ?? C.villager;
+// An agent keeps one colour everywhere: its body, its dot in the feed, its bubbles.
+const HUES = [0x0a84ff, 0xff9500, 0x34c759, 0xff2d55, 0xaf52de, 0x30b0c7, 0x5856d6, 0xffcc00, 0xff6482, 0x64d2ff];
+export const agentColor = (uid) => { let h = 0; for (const ch of String(uid)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return HUES[h % HUES.length]; };
 // The engine still names ranks after the old settlement; an agency says it this way.
 const ROLE = { villager: 'associate', foreman: 'lead', delegate: 'manager', steward: 'partner', leader: 'principal' };
 export const roleName = (role) => ROLE[role] || role;
@@ -37,7 +41,7 @@ for (const opts of [{}, { forceWebGL: true }]) {
     await renderer.init();
     renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.25 : 1.75));
     renderer.setSize(innerWidth, innerHeight);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = !LOW;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     $('stage').appendChild(renderer.domElement);
@@ -67,7 +71,7 @@ export function box(w, h, d, color, x, y, z, o) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === 'number' ? mat(color, o) : color);
   m.position.set(x, y, z); m.castShadow = !LOW; m.receiveShadow = true; scene.add(m); return m;
 }
-export function textTexture(lines, { w = 512, h = 128, size = 44, color = '#f1e6d4', bg = null } = {}) {
+export function textTexture(lines, { w = 512, h = 128, size = 44, color = '#1d1d1f', bg = null } = {}) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
   if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
@@ -75,12 +79,12 @@ export function textTexture(lines, { w = 512, h = 128, size = 44, color = '#f1e6
   const arr = Array.isArray(lines) ? lines : [lines];
   arr.forEach((ln, i) => {
     const s = typeof ln === 'object' ? ln : { t: ln };
-    g.font = `${s.bold ? 600 : 400} ${s.size || size}px ui-monospace, Menlo, monospace`;
+    g.font = `${s.bold ? 600 : 500} ${s.size || size}px -apple-system, BlinkMacSystemFont, "Helvetica Neue", Inter, system-ui, sans-serif`;
     g.fillStyle = s.color || color; g.fillText(s.t, w / 2, (h / (arr.length + 1)) * (i + 1));
   });
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
-export function floorLabel(text, x, z, w = 8, rotY = 0, color = 'rgba(241,230,212,.55)') {
+export function floorLabel(text, x, z, w = 8, rotY = 0, color = 'rgba(60,60,67,.45)') {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4),
     new THREE.MeshBasicMaterial({ map: textTexture(text, { color }), transparent: true, depthWrite: false }));
   m.rotation.set(-Math.PI / 2, 0, rotY); m.position.set(x, 0.03, z); scene.add(m); return m;
@@ -143,7 +147,7 @@ export function say(getPos, text, { kind = '', cls = '', wire = '', enc = false,
   bubbles.filter((b) => b.getPos === getPos).forEach((b) => (b.until = 0));
   const el = document.createElement('div'); el.className = 'bubble ' + cls;
   if (kind) el.appendChild(Object.assign(document.createElement('span'), { className: 'k', textContent: kind }));
-  if (wire) el.appendChild(Object.assign(document.createElement('span'), { className: 'w', textContent: (enc ? '🔒 ' : '') + clip(wire, 90) }));
+  if (wire) el.appendChild(Object.assign(document.createElement('span'), { className: 'w', textContent: (enc ? 'sealed · ' : '') + clip(wire, 90) }));
   el.appendChild(document.createTextNode(clip(text, 150)));
   $('labels').appendChild(el);
   bubbles.push({ getPos, el, lift, until: performance.now() + ms });
@@ -272,7 +276,7 @@ export const isFirst = () => first;
 export function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function colorOf(id) {
   if (id === 'chief') return C.chief; if (id === 'you' || id === 'board') return C.gold; if (C[id]) return C[id];
-  const a = D && D.agents.find((x) => x.uid === id); return a ? roleColor(a.role) : C.grey;
+  const a = D && D.agents.find((x) => x.uid === id); return a ? agentColor(a.uid) : C.grey;
 }
 const whoName = (id) => (id === 'chief' ? 'Chief Governor' : id === 'you' ? 'You' : id === 'board' ? 'Board' : id === 'all' ? 'everyone' : id);
 // ── the 2D office: the same live data, for a browser that cannot draw 3D ─────
@@ -337,7 +341,7 @@ function renderPanel(d) {
     w.appendChild(el('span', 'tag', f.kind));
     if (f.kind === 'talk') w.appendChild(el('span', 'tag ' + (f.heard ? 'ok' : ''), f.heard ? 'acted on' : 'not acted on'));
     w.append(' ' + ago(f.ts)); it.appendChild(w);
-    if (f.wire) it.appendChild(el('div', 'wire', (f.enc ? '🔒 ' : '') + f.wire + (f.lang ? `  [${f.lang}]` : '')));
+    if (f.wire) it.appendChild(el('div', 'wire', (f.enc ? 'sealed · ' : '') + f.wire + (f.lang ? `  [${f.lang}]` : '')));
     it.appendChild(el('div', 'txt', f.body));
     if (f.wire && f.tok_plain) it.appendChild(el('div', 'meta', `${f.tok_wire} tokens instead of ${f.tok_plain}` + (f.lang_why ? ` · ${f.lang_why}` : '')));
     feed.appendChild(it);
@@ -566,6 +570,7 @@ function zoneView(key) {
 }
 function fitView() {
   const w = innerWidth, h = innerHeight, panel = $('panel').getBoundingClientRect();
+  document.documentElement.style.setProperty('--topH', $('top').offsetHeight + 'px');
   camera.aspect = w / h;
   if (w > 820) camera.setViewOffset(w + panel.width, h, panel.width, 0, w, h);
   else { const ph = h - panel.top; camera.setViewOffset(w, h + ph, 0, ph, w, h); }
@@ -608,7 +613,27 @@ export function project(p, y, elx) {
   tmp.copy(p).setY(p.y + y).project(camera);
   if (tmp.z > 1 || tmp.x < -1.2 || tmp.x > 1.2 || tmp.y < -1.2 || tmp.y > 1.2) { elx.style.display = 'none'; return false; }
   elx.style.display = '';
-  elx.style.transform = `translate(${(tmp.x * 0.5 + 0.5) * innerWidth}px, ${(-tmp.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`; return true;
+  elx._sx = (tmp.x * 0.5 + 0.5) * innerWidth; elx._sy = (-tmp.y * 0.5 + 0.5) * innerHeight; elx._d = tmp.z;
+  elx.style.transform = `translate(${elx._sx}px, ${elx._sy}px) translate(-50%, -100%)`; return true;
+}
+// Labels that would overlap on screen are stacked instead: the selected one and the
+// nearest keep their place, and each other label moves up just above the one it hits.
+function declutter() {
+  const vis = labels.filter((L) => L.el.style.display !== 'none' && L.el._sx != null)
+    .sort((a, b) => ((cardFor && cardFor.id === b.id) - (cardFor && cardFor.id === a.id)) || a.el._d - b.el._d);
+  const placed = [], top = $('zones').getBoundingClientRect().bottom;   // nothing hides under the top bar
+  for (const L of vis) {
+    const w = L.el.offsetWidth, h = L.el.offsetHeight, x0 = L.el._sx - w / 2, x1 = L.el._sx + w / 2;
+    let y = L.el._sy;
+    for (let k = 0; k < 4; k++) {
+      const hit = placed.find((r) => x0 < r[2] && x1 > r[0] && y - h < r[3] && y > r[1]);
+      if (!hit) break;
+      y = hit[1] - 2;
+    }
+    if (y - h < top) { L.el.style.display = 'none'; continue; }
+    placed.push([x0, y - h, x1, y]);
+    if (y !== L.el._sy) L.el.style.transform = `translate(${L.el._sx}px, ${y}px) translate(-50%, -100%)`;
+  }
 }
 function frame() {
   timer.update(); const dt = Math.min(timer.getDelta(), 0.05), now = performance.now();
@@ -624,6 +649,7 @@ function frame() {
     const p = L.getPos(); if (!p) { L.el.style.display = 'none'; continue; }
     if (project(p, L.lift, L.el)) L.el.lastChild.style.display = camera.position.distanceTo(p) < 26 || (cardFor && cardFor.id === L.id) ? '' : 'none';
   }
+  declutter();
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i], p = b.getPos();
     if (now > b.until || !p) { b.el.style.opacity = 0; if (now > b.until + 450 || !p) { b.el.remove(); bubbles.splice(i, 1); continue; } }

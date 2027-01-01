@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Work — Phoenix</title>
+<meta name="description" content="Phoenix: a team of AI agents writing client work. Every brief is a tile; anything that needs you is at the top.">
+<meta property="og:title" content="Phoenix — the agent agency">
+<meta property="og:description" content="Every client brief as a tile: who writes it, who checks it, and what waits for you.">
+<link rel="stylesheet" href="/pages/v2/board.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="/v2"><span class="mark"></span>Phoenix</a>
+  <nav class="menu" aria-label="Main">
+    <a href="#work" data-tab="work">Work</a>
+    <a href="#team" data-tab="team">Team</a>
+    <a href="#clients" data-tab="clients">Clients</a>
+    <a href="#apps" data-tab="apps">Apps</a>
+    <details class="more">
+      <summary>More</summary>
+      <div class="pop">
+        <div class="grp">
+          <b>See it live</b>
+          <a href="/v2?view=atrium">Atrium, in 3D</a>
+          <a href="/v2?view=office">Office, in 3D</a>
+        </div>
+        <div class="grp">
+          <b>How they work</b>
+          <a href="/comms">Conversations</a>
+          <a href="/language">Their language</a>
+          <a href="/flow">Decision flow</a>
+          <a href="/rules">Rules</a>
+          <a href="/logs">Logs</a>
+        </div>
+        <div class="grp">
+          <b>System</b>
+          <a href="/models">Models</a>
+          <a href="/improve">Self-improvement</a>
+          <a href="/admin">Admin</a>
+          <a href="/">Classic console</a>
+        </div>
+      </div>
+    </details>
+  </nav>
+  <button class="needs" id="needs" type="button">Nothing needs you</button>
+</header>
+
+<main id="main">
+  <section class="goal" id="goal" aria-live="polite"></section>
+  <div id="view"></div>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <button class="x" id="sheetClose" aria-label="Close">×</button>
+  <div id="sheetBody"></div>
+</aside>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script type="module" src="/pages/v2/board.js"></script>
+</body>
+</html>

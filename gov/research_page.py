@@ -6,8 +6,8 @@ PAGE = """<!doctype html><html lang=en><meta charset=utf-8>
 <title>Research Record — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
@@ -16,7 +16,7 @@ main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .card h2 em{font-style:normal;text-transform:none;color:var(--sub);margin-left:auto;font-size:10px}
 .note{padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 .empty{padding:16px;color:var(--dim)}
-.good{color:#22c55e}.bad{color:#f87171}
+.good{color:#18a04a}.bad{color:#b51717}
 .e{padding:12px 16px;border-bottom:1px solid var(--line)}
 .e h3{margin:0 0 8px;font-size:13px}.e h3 small{color:var(--dim);font-weight:400}
 .e dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0;font-size:12px}

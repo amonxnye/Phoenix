@@ -5,8 +5,8 @@ PAGE = """<!doctype html><html lang=en><meta charset=utf-8>
 <title>Utopia — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
@@ -17,7 +17,7 @@ main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .kpi div{background:var(--panel);padding:12px 16px}.kpi b{display:block;font-size:19px}.kpi span{color:var(--dim);font-size:10px;}
 .bars{padding:12px 16px;display:grid;gap:8px}
 .bar{display:grid;grid-template-columns:110px 1fr 60px;gap:12px;align-items:center}
-.track{height:12px;background:#0e0a05;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.track{height:12px;background:#f7f7f6;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .fill{height:100%;background:var(--gold)}
 .note{padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left}

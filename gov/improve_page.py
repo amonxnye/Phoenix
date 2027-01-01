@@ -5,8 +5,8 @@ PAGE = """<!doctype html><html lang=en><meta charset=utf-8>
 <title>Self-Improvement — The Governor</title>
 <style>
 /*TOKENS*/
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
-header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#241a0f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 20px;border-bottom:2px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#f0f0ef}
 h1{font-size:15px;margin:0;}a{color:var(--gold);text-decoration:none}
 .meta{color:var(--dim);font-size:12px;margin-left:auto}
 main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px}
@@ -20,30 +20,30 @@ main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .note{padding:12px 16px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
 .empty{padding:16px;color:var(--dim)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);align-items:center}
-.ghost{background:#241a0f;border:1px solid var(--line);color:var(--dim);border-radius:5px;padding:2px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
+.ghost{background:#f0f0ef;border:1px solid var(--line);color:var(--dim);border-radius:5px;padding:2px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
 .ghost:hover{border-color:var(--gold);color:var(--gold)}
-.go{background:#3b2a12;border:1px solid var(--gold);color:var(--gold);border-radius:5px;padding:4px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
+.go{background:#ebeae8;border:1px solid var(--gold);color:var(--gold);border-radius:5px;padding:4px 12px;font:11px ui-monospace,Menlo,monospace;cursor:pointer}
 .go:disabled{opacity:.5;cursor:default}
 table{width:100%;border-collapse:collapse;font-size:12px}
 th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th{color:var(--dim);font-weight:400;font-size:10px;}
 td:first-child,th:first-child{text-align:left}
 .wrap{overflow-x:auto}
-.bad{color:#f87171}.good{color:#22c55e}.warn{color:#fbbf24}
+.bad{color:#b51717}.good{color:#18a04a}.warn{color:#b88400}
 .p{border-bottom:1px solid var(--line);padding:12px 16px}
 .p h3{margin:0 0 4px;font-size:13px}.p h3 small{color:var(--dim);font-weight:400}
 .st{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;border:1px solid var(--line)}
-.st-committed{color:#22c55e;border-color:#22c55e}.st-unresearched{color:#f87171}.st-refused{color:#f87171}.st-reverted{color:var(--dim)}.st-verified{color:#fbbf24;border-color:#fbbf24}.st-unverified{color:#f87171;border-color:#f87171}.st-proposed{color:#22c55e;border-color:#22c55e}.st-approved{color:#22c55e}.st-rejected{color:#f87171}.st-stale{color:var(--dim)}.st-merged{color:#22c55e}.st-closed{color:var(--dim)}
-pre.diff{background:#0e0a05;border:1px solid var(--line);border-radius:6px;padding:8px 12px;overflow:auto;max-height:320px;font-size:11px;margin:8px 0}
-pre.diff .a{color:#22c55e}pre.diff .d{color:#f87171}pre.diff .h{color:var(--gold)}
+.st-committed{color:#18a04a;border-color:#18a04a}.st-unresearched{color:#b51717}.st-refused{color:#b51717}.st-reverted{color:var(--dim)}.st-verified{color:#b88400;border-color:#b88400}.st-unverified{color:#b51717;border-color:#b51717}.st-proposed{color:#18a04a;border-color:#18a04a}.st-approved{color:#18a04a}.st-rejected{color:#b51717}.st-stale{color:var(--dim)}.st-merged{color:#18a04a}.st-closed{color:var(--dim)}
+pre.diff{background:#f7f7f6;border:1px solid var(--line);border-radius:6px;padding:8px 12px;overflow:auto;max-height:320px;font-size:11px;margin:8px 0}
+pre.diff .a{color:#18a04a}pre.diff .d{color:#b51717}pre.diff .h{color:var(--gold)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.row input{background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px 8px;font:inherit;min-width:260px}
+.row input{background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px 8px;font:inherit;min-width:260px}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;padding:12px 16px;margin:0;font-size:12px}
 dt{color:var(--dim)}dd{margin:0}
 </style>
 <header><h1>Self-improvement</h1>
 <span class=meta id=meta>loading…</span>
-<span class=meta id=tokbox style="margin-left:0"><input id=tok type=password placeholder="console token" style="background:#0e0a05;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:2px 8px;font:inherit;width:160px" title="CONSOLE_TOKEN — needed to approve, reject or run a cycle; kept only in this browser"> <button class=ghost id=savetok>save</button></span></header>
+<span class=meta id=tokbox style="margin-left:0"><input id=tok type=password placeholder="console token" style="background:#f7f7f6;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:2px 8px;font:inherit;width:160px" title="CONSOLE_TOKEN — needed to approve, reject or run a cycle; kept only in this browser"> <button class=ghost id=savetok>save</button></span></header>
 <main>
 <div class=card><div class=filters>
   <button class=go id=run>run a cycle now</button>

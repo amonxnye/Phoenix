@@ -631,7 +631,7 @@ def _contrast(a, b):
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 
 
-_PANEL, _BG = "#1c150d", "#120d08"
+_PANEL, _BG = "#ffffff", "#f5f5f7"
 _console_src = open(os.path.join(HERE, "sim_console.py")).read()
 
 # DISCOVER the colours, never accept a list. The first version of this check tested
@@ -690,7 +690,7 @@ check("no page re-declares tokens inline — every one is built through _page()"
       ":root{--" not in _console_src,
       f"{_console_src.count('= _page(')} pages assembled from the shared palette")
 check("a page that looks different states only its difference",
-      'WORK_PAGE = _page(' in _console_src and 'bg="#0b1210"' in _console_src,
+      'WORK_PAGE = _page(' in _console_src and 'bg="#f2f8f4"' in _console_src,
       "the workboard's code-world green is one line, not a second copy")
 check("hand-drawn SVG reads the same palette as the stylesheet",
       "PALETTE_JS" in _console_src and "C.gold" in _console_src,
