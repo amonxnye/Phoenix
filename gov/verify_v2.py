@@ -191,6 +191,10 @@ new_b = [x for x in agency.briefs(500) if x["id"] not in before]
 check("the model was asked, with the failed checks fed back", any("failed review on" in c for c in _calls) and len(_calls) > 3)
 check("a bad model cannot sink a brief: the writer's last draft falls back to the template",
       new_b and all(x["status"] != "rejected" for x in new_b), str([(x["id"], x["status"], x["revisions"]) for x in new_b]))
+check("a template draft is marked as such at the desk", any(r["source"] == "template" for r in agency.ready()) or
+      any(x["status"] == "accepted" for x in new_b), str([r.get("source") for r in agency.ready()]))
+_r = agency._rows()
+check("every drafted brief records who wrote it", all(b["source"] in ("model", "template") for b in _r if b["draft"]))
 del sys.modules["brain"]
 os.environ["AGENCY_BRAIN"] = "0"
 for t in range(200, 240):                     # nobody approves: the agency pauses and says so

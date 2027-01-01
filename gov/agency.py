@@ -92,6 +92,9 @@ def init() -> None:
                   "status TEXT DEFAULT 'open', writer TEXT DEFAULT '', reviewer TEXT DEFAULT '', "
                   "draft TEXT DEFAULT '', checks TEXT DEFAULT '[]', revisions INTEGER DEFAULT 0, "
                   "note TEXT DEFAULT '', created REAL, updated REAL)")
+        cols = {r[1] for r in c.execute("PRAGMA table_info(briefs)")}
+        if "source" not in cols:                  # who wrote the current draft: model or template
+            c.execute("ALTER TABLE briefs ADD COLUMN source TEXT DEFAULT ''")
         c.commit()
     finally:
         c.close()
@@ -327,7 +330,8 @@ def ready() -> list[dict]:
         out.append({"unit_id": f"brief-{b['id']}", "brief_id": b["id"],
                     "action": f"Send “{title(b)}” to the client ({len(ch)}/{len(ch)} checks passed, "
                               f"{b['credits']} credits)",
-                    "draft": b["draft"], "checks": ch, "writer": b["writer"], "reviewer": b["reviewer"]})
+                    "draft": b["draft"], "checks": ch, "writer": b["writer"], "reviewer": b["reviewer"],
+                    "source": b.get("source") or ""})
     return out
 
 
@@ -396,6 +400,7 @@ def tick(turn: int, agents: list[str]) -> dict:
                 # its own model draft and, if it still misses, uses the house template.
                 anchor.career_add(writer, turn, "draft", f"brief {bid}: model draft failed its own check; used the house template")
                 text = None
+            source = "model" if text else "template"
             text = text or (_template(b, b["revisions"]) if not b["note"] else _revise(b))
             others = [a for a in agents if a != writer]
             reviewer = b["reviewer"] if b["reviewer"] in others else (
@@ -405,7 +410,7 @@ def tick(turn: int, agents: list[str]) -> dict:
                 anchor.msg_follow(b["reviewer"], writer)             # the writer acted on the review
             _say(writer, reviewer, f"{reviewer}, review my draft of brief {bid} ({b['kind']} for {b['client']}): {n} words", "request")
             anchor.career_add(writer, turn, "draft", f"brief {bid} draft {b['revisions'] + 1}: {n} words")
-            _set(bid, status="in review", draft=text, reviewer=reviewer)
+            _set(bid, status="in review", draft=text, reviewer=reviewer, source=source)
             did["drafted"] += 1
         elif b["status"] == "in review":
             reviewer, writer = b["reviewer"], b["writer"]
