@@ -256,6 +256,10 @@ try:
     for f_ in ("main.js", "ui.js", "office.js", "atrium.js"):
         st, h, body = get("/pages/v2/" + f_)
         check(f"view module {f_}", st == 200 and len(body) > 100)
+    st, h, body = get("/pages/v2/ui.js")
+    check("no 3D: WebGL 2 is retried, then a live 2D office is drawn with the reason and how to fix it",
+          b"forceWebGL: true" in body and b"function render2d" in body and b"graphics acceleration" in body
+          and b"console.error" in body)
     st, h, body = get("/pages/v2/office.css")
     check("stylesheet", st == 200 and h.get("Content-Type", "").startswith("text/css"))
     st, h, body = get("/")

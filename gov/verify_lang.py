@@ -51,12 +51,9 @@ check("no agent's name is coined into a word", not any("bob" in p for p in lex),
 print("2. compactness")
 body = "bob, send the revised quote — the client is waiting and the deal needs it"
 w1, used1 = L.encode(c, "ann", "cat", body)
-check("first use carries a gloss", "{" + L.SIGIL in w1, w1)
-c.executemany("INSERT OR IGNORE INTO lang_known(pair, token) VALUES(?,?)",
-              [(L._pair("ann", "cat"), t) for t in used1])
-c.commit()
-w2, _ = L.encode(c, "ann", "cat", body)
-check("once known, px-1 is shorter than English", L.tokens(w2) < L.tokens(body),
+check("no gloss: a pair that never talked uses the shared dictionary", "{" not in w1, w1)
+w2 = w1
+check("px-1 is shorter than English", L.tokens(w2) < L.tokens(body),
       f"{L.tokens(w2)} vs {L.tokens(body)} tokens: {w2}")
 
 print("3. understanding")
@@ -112,6 +109,28 @@ s = L.summary()
 check("summary reports forms, lexicon and savings",
       s["messages"] > 0 and s["lexicon"] and "registers" in s, str({k: s[k] for k in ("messages", "tokens_saved", "sealed_share")}))
 check("every message was understood", s["understood_share"] == 1.0, str(s["understood_share"]))
+
+print("6b. never more tokens than English (the live leak, 2027-01-01)")
+# Twelve agents, 66 pairs, agency-style messages: the shape that made the live
+# fleet spend more than English when every pair had to gloss every word.
+_rng = random.Random(3)
+_fleet = [f"vil-{i:02d}" for i in range(1, 13)]
+_start = c.execute("SELECT COALESCE(MAX(msg_id), 0) FROM lang_msgs").fetchone()[0]
+L.EXPLORE = 0.15
+for _b in range(60):
+    _w, _r = _rng.sample(_fleet, 2)
+    A.msg_send("internal", f"{_w} → {_r}", f"{_r}, review my draft of brief {_b} (email for "
+               f"Lumen Dental): {_rng.randint(15, 60)} words", to=_r)
+    A.msg_send("internal", f"{_r} → {_w}", f"{_w}, fix brief {_b}: subject line: 6 words; "
+               f"required words: missing: offer", to=_w)
+L.EXPLORE = 0.0
+_worse = c.execute("SELECT COUNT(*) FROM lang_msgs WHERE tok_wire > tok_plain").fetchone()[0]
+check("no message costs more model tokens than its English", _worse == 0, f"{_worse} did")
+_s = L.summary()
+check("the fleet saves tokens overall", _s["tokens_saved"] > 0, f"{_s['tokens_saved']} saved")
+check("a message no word shortens is sent in English",
+      c.execute("SELECT COUNT(*) FROM lang_msgs WHERE form LIKE 'px-1%' AND tok_wire >= tok_plain "
+                "AND msg_id > ?", (_start,)).fetchone()[0] == 0)
 
 print("7. dictionary and translation on demand")
 d = L.dictionary()
