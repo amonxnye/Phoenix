@@ -1,13 +1,21 @@
 # Phoenix — improvements
 
 **As of:** 2026-12-27 · **Baseline commit:** `1c8f3b2`
-**Read with:** [`STATUS.md`](STATUS.md) · [`SRS.md`](SRS.md) · [`NEXT.md`](../NEXT.md)
+**Read with:** [`STATUS.md`](STATUS.md) · [`SRS.md`](SRS.md) · [`SRS-2.0.md`](SRS-2.0.md) · [`NEXT.md`](../NEXT.md)
 
 This list ranks what to fix or build next. Each item names the requirement it closes
 in [`SRS.md`](SRS.md). The business plan (revenue, promotion) is in its own thread
 and is not repeated here.
 
 ---
+
+## 0. Phoenix 2.0 (added 2027-01-01)
+
+Phoenix 2.0 is built in draft PRs #31, #32 and #33. Landing it is the largest step
+now open. The merge order, the conflicts to resolve and the definition of "2.0
+shipped" are in [`SRS-2.0.md`](SRS-2.0.md) §6. Its open 2.0 gaps: real WebGPU
+testing, an accessibility pass on `/v2`, a size budget for the `/v2` payload, and
+the decision on switching the settlement world off.
 
 ## 1. Do first (small, high value)
 
@@ -24,8 +32,10 @@ and is not repeated here.
 ## 2. Self-serve gaps (to let a stranger sign up and use it)
 
 Today Phoenix is one world per process, one shared token, and no accounts. These
-items come in order: each needs the one before it. Sign-up work is in progress in
-another thread; this list is the gap as of `main`.
+items come in order: each needs the one before it. A first version
+(PR #29, one private instance per customer) was closed without merging on 2027-01-01.
+This list is the gap as of `main`, and it is not planned work until Amonte picks it up
+again.
 
 | # | Gap | Today | Needed | Closes |
 |---|---|---|---|---|

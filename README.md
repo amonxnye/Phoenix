@@ -286,7 +286,7 @@ not try to make agents smarter. It tries to make an organization of them account
 ## The documents
 
 **Where it stands:** [`docs/STATUS.md`](docs/STATUS.md) · [`docs/SRS.md`](docs/SRS.md) ·
-[`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md)
+[`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) · [`docs/SRS-2.0.md`](docs/SRS-2.0.md) (Phoenix 2.0)
 
 [`CONSTITUTION.md`](CONSTITUTION.md) · [`SRS-Project-Phoenix-v2.md`](SRS-Project-Phoenix-v2.md) ·
 [`EVAL.md`](EVAL.md) · [`REALWORK.md`](REALWORK.md) · [`LINEAGE.md`](LINEAGE.md) ·

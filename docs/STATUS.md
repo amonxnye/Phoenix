@@ -1,7 +1,8 @@
 # Phoenix — status report
 
-**As of:** 2026-12-27 · **Commit checked:** `1c8f3b2` on `main`
+**As of:** 2026-12-27, open PRs updated 2027-01-01 · **Commit checked:** `1c8f3b2` on `main`
 **Read with:** [`SRS.md`](SRS.md) (what the platform must do) ·
+[`SRS-2.0.md`](SRS-2.0.md) (Phoenix 2.0, in draft PRs) ·
 [`IMPROVEMENTS.md`](IMPROVEMENTS.md) (what to do next)
 
 This report says what is built, what is verified, and how far Phoenix is from its
@@ -127,6 +128,10 @@ These are open draft pull requests. They are **not** part of the status above.
 
 | PR | What it does | Opened | Note |
 |---|---|---|---|
+| #33 | **Phoenix 2.0:** live 3D office and Atrium at `/v2`, content agency world | 2027-01-01 | Still being edited. See [`SRS-2.0.md`](SRS-2.0.md). |
+| #32 | **2.0:** agents build their own sandboxed web apps (`/apps`) | 2027-01-01 | See [`SRS-2.0.md`](SRS-2.0.md). |
+| #31 | **2.0:** agents' own compact language (`/language`) | 2027-01-01 | See [`SRS-2.0.md`](SRS-2.0.md). |
+| #30 | Console journey: one Needs-you panel, action feedback, lighter state poll | 2027-01-01 | Merges cleanly with `main`. |
 | #23 | Weekly review fixes for #21 and #25 | 2026-11-19 | Small fixes. Ready to review. |
 | #19 | Faster console (gzip, cache); removes Mechanic, code patching and 3D (−44% code) | 2026-10-11 | Conflicts with later work that uses the Mechanic and 3D. Needs a decision. |
 | #9 | The Arena: per-role model routing, `/providers`, budget ceilings | 2026-08-06 | Stale. Needed for the eval race. |
@@ -135,11 +140,10 @@ These are open draft pull requests. They are **not** part of the status above.
 | #6 | Phoenix Lab (research campaigns) | 2026-08-06 | Stale. |
 | #5 | The Builder: governed software development, merge gate | 2026-08-06 | Stale. This is most of the "merge gate" roadmap item. |
 
-Also in progress in other threads of this project, as of 2026-12-27:
+Closed without merging: #29, self-serve sign-up (2027-01-01).
 
-- **Console polish and a user journey** — in progress.
-- **Self-serve sign-up** — in progress.
-- **Business plan (future, revenue, promotion)** — in progress.
+Phoenix 2.0 (#31, #32, #33) has its own requirements and release plan in
+[`SRS-2.0.md`](SRS-2.0.md).
 
 ---
 
@@ -174,6 +178,7 @@ An estimate of the whole platform, by area (a judgement, not a measurement):
 | [`CONSTITUTION.md`](../CONSTITUTION.md) | The 12 articles: the normative rules | Yes |
 | [`docs/SRS.md`](SRS.md) | Requirements for the platform as built | Yes (new) |
 | [`docs/IMPROVEMENTS.md`](IMPROVEMENTS.md) | Ranked gaps and next steps | Yes (new) |
+| [`docs/SRS-2.0.md`](SRS-2.0.md) | Phoenix 2.0: requirements, status and release plan | Yes (new) |
 | [`NEXT.md`](../NEXT.md) | Roadmap and standing decisions | Partly stale: item 2 names Railway; the host is now RupertCloud |
 | [`DEPLOY.md`](../DEPLOY.md) | How to deploy | Yes |
 | [`EVAL.md`](../EVAL.md) | Phoenix Eval design | Design |

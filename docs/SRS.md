@@ -206,8 +206,9 @@ The two laws (normative):
 ## 6. Functional requirements — self-serve platform (target)
 
 These requirements turn Phoenix from a one-operator console into a product a
-stranger can sign up for. **None is met on `main`.** Sign-up work is in progress in
-another thread; its design may change these IDs. **[OPEN]** marks owner decisions.
+stranger can sign up for. **None is met on `main`.** A first version (PR #29: one private
+instance per customer, owner password, own model key) was closed without merging on
+2027-01-01, so these stay future work. **[OPEN]** marks owner decisions.
 
 | ID | Requirement | Priority |
 |---|---|---|
