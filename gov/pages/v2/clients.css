@@ -1,0 +1,13 @@
+/* Your clients panel (clients.js): same glass as the detail card, on the left. */
+#clients{position:fixed;left:12px;top:56px;bottom:56px;width:400px;max-width:calc(100% - 24px);overflow:auto;background:var(--glass);
+  border:1px solid var(--line);border-radius:8px;padding:14px 16px;z-index:7;backdrop-filter:blur(6px)}
+#clients .x{position:absolute;top:6px;right:8px;background:none;border:0;font-size:20px;color:var(--dim)}
+#clients h2{margin:0 0 6px;font-size:17px}
+#clients h3{margin:14px 0 4px;font-size:13px;color:var(--dim);font-weight:500}
+.cform{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.cform label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
+.cform input,.cform select{background:rgba(0,0,0,.3);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px 8px;font:14px var(--sans)}
+.cform input:focus,.cform select:focus{border-color:var(--gold);outline:none}
+#clients .chk{display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0}
+#clients .item .btn{margin-top:6px}
+@media (max-width:820px){ #clients{top:52px;left:8px;right:8px;width:auto} #top .brand{font-size:0} #top .brand .mark{font-size:14px} }
