@@ -68,6 +68,10 @@ USE_CREDIT = 30                                  # builder's contribution per ne
 BUILD_CREDIT = 60                                # ...and per app another agent built on it
 SHELF_SHOWN = 8                                  # apps an agent sees when offered the studio
 
+# What the agents' world is, in one sentence, told to an agent offered the studio. The
+# world that runs the agents sets it (Phoenix 2.0 is a service business, not the old
+# food/wood/gold settlement); STUDIO_CONTEXT overrides it. Empty says nothing.
+CONTEXT = os.environ.get("STUDIO_CONTEXT", "").strip()
 CHAT = None                                      # replaceable: (messages, max_tokens, purpose) -> str
 
 

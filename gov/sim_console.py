@@ -1723,8 +1723,7 @@ def _offer_studio():
     free = [u.unit_id for u in _by_uid().values()
             if not u.pending and (r := roster_by.get(u.unit_id)) and r["budget"]
             and u.tokens / r["budget"] < 0.6]
-    who = studio.maybe_start(_S["turn"], free,
-                             f"The settlement is in the {sim.world()['age']}.")
+    who = studio.maybe_start(_S["turn"], free, studio.CONTEXT)
     if who:
         anchor.record(_S["turn"], "studio", f"{who} was offered the studio")
 

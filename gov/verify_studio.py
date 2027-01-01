@@ -168,7 +168,7 @@ check("a person counts once a day; reloads do not inflate the score",
 check("the builder using its own app counts for nothing",
       not ST.record_use(tally, "agent", "maker", "self") and ST.values([tally])[tally]["agents"] == 0)
 before = next((r["contribution"] for r in _E.roster() if r["agent"] == "maker"), 0)
-ST.CHAT, seen = script(f'{{"use": {tally}, "purpose": "count my wood trips"}}')
+ST.CHAT, seen = script(f'{{"use": {tally}, "purpose": "count client requests per day"}}')
 r = ST.build("user-1")
 after = next(r2["contribution"] for r2 in _E.roster() if r2["agent"] == "maker")
 check("an agent offered the studio sees others' apps and may choose to use one",
