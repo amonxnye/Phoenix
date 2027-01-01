@@ -40,16 +40,16 @@ L.EXPLORE = 0.0                                  # deterministic choices for the
 
 print("1. coining")
 for i in range(3):
-    A.msg_send("internal", "ann → bob", f"bob, shift to gold now — turn {i}", to="bob",
+    A.msg_send("internal", "ann → bob", f"bob, send the revised quote — turn {i}", to="bob",
                intent="request")
 c = A._conn()
 lex = dict(c.execute("SELECT phrase, coined_by FROM lang_lexicon").fetchall())
-check("a recurring phrase is coined", any("gold" in p for p in lex), str(lex))
+check("a recurring phrase is coined", any("quote" in p for p in lex), str(lex))
 check("credited to the agent who said it", set(lex.values()) <= {"ann"}, str(lex))
 check("no agent's name is coined into a word", not any("bob" in p for p in lex), str(lex))
 
 print("2. compactness")
-body = "bob, shift to gold now — the mill is idle and the advance needs it"
+body = "bob, send the revised quote — the client is waiting and the deal needs it"
 w1, used1 = L.encode(c, "ann", "cat", body)
 check("first use carries a gloss", "{" + L.SIGIL in w1, w1)
 c.executemany("INSERT OR IGNORE INTO lang_known(pair, token) VALUES(?,?)",
@@ -64,12 +64,19 @@ for w in (w1, w2):
     check("decodes to the English", L._norm(L.decode(c, "ann", "cat", w)) == L._norm(body), w)
 
 print("4. sealing")
-if L._aesgcm():
-    s = L.seal("ann", "cat", w2)
-    check("sealed text hides the words", "gold" not in s and s.startswith(L.SEAL_MARK), s)
-    check("the pair can read it", L._norm(L.decode(c, "ann", "cat", s)) == L._norm(body))
+if L._aead():
+    s = L.seal("ann", "cat", w2, "42:1.5")
+    check("sealed text hides the words", "quote" not in s and s.startswith(L.SEAL_MARK), s)
+    check("the pair can read it", L._norm(L.decode(c, "ann", "cat", s, "42:1.5")) == L._norm(body))
+    check("sealing adds at most 8 bytes plus base85", len(s.encode()) <= len(L.SEAL_MARK.encode()) + (len(w2.encode()) + 8) * 5 // 4 + 4,
+          f"{len(w2.encode())} -> {len(s.encode())} bytes")
     try:
-        L.unseal("ann", "dan", s)
+        L.unseal("ann", "cat", s, "43:1.5")
+        check("a different message's nonce cannot open it", False)
+    except Exception:
+        check("a different message's nonce cannot open it", True)
+    try:
+        L.unseal("ann", "dan", s, "42:1.5")
         check("a third agent cannot read it", False)
     except Exception:
         check("a third agent cannot read it", True)
@@ -105,6 +112,27 @@ s = L.summary()
 check("summary reports forms, lexicon and savings",
       s["messages"] > 0 and s["lexicon"] and "registers" in s, str({k: s[k] for k in ("messages", "tokens_saved", "sealed_share")}))
 check("every message was understood", s["understood_share"] == 1.0, str(s["understood_share"]))
+
+print("7. dictionary and translation on demand")
+d = L.dictionary()
+check("the dictionary lists coined words with meanings", d and all(x["token"].startswith(L.SIGIL) and x["phrase"] for x in d), str(d[:2]))
+check("the dictionary can be searched by meaning", any("quote" in x["phrase"] for x in L.dictionary("quote")))
+if L._aead():                                   # make sure one sealed message exists
+    _choose, L.choose = L.choose, lambda c, s, rng=None: (L.PROTO + "+seal", "test")
+    A.msg_send("internal", "ann → cat", body, to="cat")
+    L.choose = _choose
+sent = c.execute("SELECT msg_id, form, tok_wire, tok_plain FROM lang_msgs WHERE form LIKE '%seal'").fetchone()
+if sent:
+    t = L.translate(sent[0])
+    eng = c.execute("SELECT body FROM messages WHERE id=?", (sent[0],)).fetchone()[0]
+    check("a sealed message translates back to its English", L._norm(t["english"]) == L._norm(eng), str(t))
+    check("the translation shows the decrypted text and each word", t["decrypted"] is not None and "words" in t)
+    check("a sealed message costs no more model tokens than px-1 (the model reads it decrypted)",
+          sent[2] <= sent[3] + 8, f"{sent[2]} vs {sent[3]} English")
+check("pasted px-1 text expands with the dictionary",
+      "send the revised quote" in L.translate_text("bob, §strq please")["english"])
+check("pasted sealed text is refused (needs the message)", "error" in L.translate_text(L.SEAL_MARK + "abc"))
+check("an unknown message id returns nothing", L.translate(999999) is None)
 c.close()
 
 n, ok = len(results), sum(results)

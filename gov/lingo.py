@@ -4,16 +4,19 @@ Agents talk to each other in English by default (anchor.msg_send). This module l
 them do three more things, all measured and all on the record:
 
 1. COIN WORDS. When a phrase keeps recurring in agent-to-agent messages (three uses or
-   more), the agent who says it next coins a short token for it: "shift to gold"
-   becomes "§stg". Tokens live in a shared lexicon, with who coined them and when.
+   more), the agent who says it next coins a short token for it: "send the revised
+   quote" becomes "§strq". Tokens live in a shared lexicon, with who coined them and when.
 
 2. CHOOSE A FORM for each addressed message:
      en          plain English, as before
      px-1        the compact protocol: known phrases replaced by tokens. The first
-                 time a pair uses a token, the sender adds a gloss {§stg=shift to gold},
+                 time a pair uses a token, the sender adds a gloss {§strq=send the revised quote},
                  so the receiver always understands. The pair then knows the word.
-     px-1+seal   px-1, then encrypted with AES-GCM under a key only that pair shares.
-                 Other agents on the channel see ciphertext. Costs more tokens.
+     px-1+seal   px-1, then encrypted (AES-CCM, 8-byte tag) under a key only that
+                 pair shares. Other agents on the channel see ciphertext. It costs
+                 no extra model tokens: the receiver decrypts in code before any model
+                 could read it, so a model only ever reads the px-1 text. The cost is
+                 bytes on the channel, recorded separately as `bytes_wire`.
    The choice is the sender's own. It weighs three measured things: how often the
    receiver acted on messages in that form (effectiveness), how many tokens the form
    cost against plain English (efficiency), and its own privacy temperament (fixed at
@@ -51,7 +54,8 @@ COIN_AFTER = 3            # a phrase seen this many times earns a token
 LEXICON_MAX = 200
 EXPLORE = 0.15            # how often a sender tries a form at random
 COST_WEIGHT = 0.5         # how much a token costs against being acted on
-PRIOR_RATIO = {"en": 1.0, PROTO: 0.8, PROTO + "+seal": 1.4}   # before any data
+PRIOR_RATIO = {"en": 1.0, PROTO: 0.8, PROTO + "+seal": 0.8}   # before any data
+TAG = 8                   # AES-CCM tag bytes: 64-bit authentication, half of GCM's overhead
 
 _STOP = {"the", "a", "an", "to", "of", "and", "or", "is", "it", "in", "on", "for",
          "we", "you", "i", "be", "at", "by", "your", "our", "my", "this", "that"}
@@ -75,7 +79,8 @@ def _init() -> bool:
                       "PRIMARY KEY(pair, token))")
             c.execute("CREATE TABLE IF NOT EXISTS lang_msgs(msg_id INTEGER PRIMARY KEY, "
                       "sender TEXT, receiver TEXT, form TEXT, wire TEXT, enc INT, "
-                      "tok_plain INT, tok_wire INT, understood INT, why TEXT, ts REAL)")
+                      "tok_plain INT, tok_wire INT, understood INT, why TEXT, ts REAL, "
+                      "bytes_plain INT, bytes_wire INT)")
             c.commit()
         finally:
             c.close()
@@ -99,12 +104,12 @@ def _pair(a: str, b: str) -> str:
     return "|".join(sorted((a, b)))
 
 
-# ── encryption (AES-GCM, one key per pair) ────────────────────────────────────
+# ── encryption (AES-CCM, one key per pair) ────────────────────────────────────
 
-def _aesgcm():
+def _aead():
     try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        return AESGCM
+        from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+        return AESCCM
     except Exception:
         return None
 
@@ -139,22 +144,31 @@ def _pair_key(a: str, b: str) -> bytes:
     return hmac.new(_master_key(), b"pair:" + _pair(a, b).encode(), hashlib.sha256).digest()
 
 
-def seal(a: str, b: str, text: str) -> str:
-    gcm = _aesgcm()
-    nonce = os.urandom(12)
-    ct = gcm(_pair_key(a, b)).encrypt(nonce, text.encode(), _pair(a, b).encode())
-    return SEAL_MARK + base64.urlsafe_b64encode(nonce + ct).decode().rstrip("=")
+def _nonce(a: str, b: str, nonce_seed: str) -> bytes:
+    """Not sent on the wire: both ends derive it from the message's own id and
+    timestamp, which are unique even across database resets under one key."""
+    return hmac.new(_pair_key(a, b), b"nonce:" + nonce_seed.encode(), hashlib.sha256).digest()[:12]
 
 
-def unseal(a: str, b: str, wire: str) -> str:
-    raw = wire[len(SEAL_MARK):]
-    blob = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
-    return _aesgcm()(_pair_key(a, b)).decrypt(blob[:12], blob[12:],
-                                              _pair(a, b).encode()).decode()
+def seal(a: str, b: str, text: str, nonce_seed: str) -> str:
+    ct = _aead()(_pair_key(a, b), tag_length=TAG).encrypt(
+        _nonce(a, b, nonce_seed), text.encode(), _pair(a, b).encode())
+    return SEAL_MARK + base64.b85encode(ct).decode()
+
+
+def unseal(a: str, b: str, wire: str, nonce_seed: str) -> str:
+    ct = base64.b85decode(wire[len(SEAL_MARK):])
+    return _aead()(_pair_key(a, b), tag_length=TAG).decrypt(
+        _nonce(a, b, nonce_seed), ct, _pair(a, b).encode()).decode()
+
+
+def _seed(c, msg_id: int) -> str:
+    row = c.execute("SELECT ts FROM messages WHERE id=?", (msg_id,)).fetchone()
+    return f"{msg_id}:{row[0]!r}" if row else str(msg_id)
 
 
 def forms() -> list[str]:
-    return ["en", PROTO] + ([PROTO + "+seal"] if _aesgcm() else [])
+    return ["en", PROTO] + ([PROTO + "+seal"] if _aead() else [])
 
 
 # ── the lexicon: coining and using words ──────────────────────────────────────
@@ -198,6 +212,8 @@ def _observe_and_coin(c, sender: str, receiver: str, text: str) -> str | None:
     ripe = [(n, p) for p, n in c.execute(
         "SELECT phrase, n FROM lang_ngrams WHERE n >= ? AND phrase NOT IN "
         "(SELECT phrase FROM lang_lexicon)", (COIN_AFTER,)) if p in grams]
+    have = [p for (p,) in c.execute("SELECT phrase FROM lang_lexicon")]
+    ripe = [(k, p) for k, p in ripe if not any(p in h for h in have)]   # no sub-words
     if not ripe:
         return None
     ripe.sort(key=lambda x: (-x[0] * len(x[1]), x[1]))          # the biggest saving first
@@ -230,10 +246,10 @@ def encode(c, a: str, b: str, text: str) -> tuple[str, list[str]]:
     return out, used
 
 
-def decode(c, a: str, b: str, wire: str) -> str:
+def decode(c, a: str, b: str, wire: str, nonce_seed: str = "") -> str:
     """What the receiver reads: unseal, learn glosses, expand tokens."""
     if wire.startswith(SEAL_MARK):
-        wire = unseal(a, b, wire)
+        wire = unseal(a, b, wire, nonce_seed)
     m = re.search(r" \{(" + re.escape(SIGIL) + r"[^}]*)\}$", wire)
     words = {t: p for t, p in c.execute("SELECT token, phrase FROM lang_lexicon")}
     if m:
@@ -299,9 +315,11 @@ def speak(msg_id: int, sender: str, receiver: str, body: str, rng=random) -> dic
             coined = _observe_and_coin(c, sender, receiver, body)
             form, why = choose(c, sender, rng)
             wire, used = (body, []) if form == "en" else encode(c, sender, receiver, body)
+            read = wire                           # what a model would read after decryption
+            seed = _seed(c, msg_id)
             if form.endswith("+seal"):
-                wire = seal(sender, receiver, wire)
-            ok = form == "en" or _norm(decode(c, sender, receiver, wire)) == _norm(body)
+                wire = seal(sender, receiver, wire, seed)
+            ok = form == "en" or _norm(decode(c, sender, receiver, wire, seed)) == _norm(body)
             if ok and used:
                 c.executemany("INSERT OR IGNORE INTO lang_known(pair, token) VALUES(?,?)",
                               [(_pair(sender, receiver), t) for t in used])
@@ -311,13 +329,15 @@ def speak(msg_id: int, sender: str, receiver: str, body: str, rng=random) -> dic
                 why += f"; coined {SIGIL}{coined}"
             row = {"msg_id": msg_id, "sender": sender, "receiver": receiver,
                    "form": form, "wire": wire, "enc": form.endswith("+seal"),
-                   "tok_plain": tokens(body), "tok_wire": tokens(wire),
+                   "tok_plain": tokens(body), "tok_wire": tokens(read),
+                   "bytes_plain": len(body.encode()), "bytes_wire": len(wire.encode()),
                    "understood": ok, "why": why}
             c.execute("INSERT OR REPLACE INTO lang_msgs(msg_id, sender, receiver, form, "
-                      "wire, enc, tok_plain, tok_wire, understood, why, ts) "
-                      "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                      "wire, enc, tok_plain, tok_wire, understood, why, ts, "
+                      "bytes_plain, bytes_wire) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (msg_id, sender, receiver, form, wire, int(row["enc"]),
-                       row["tok_plain"], row["tok_wire"], int(ok), why, time.time()))
+                       row["tok_plain"], row["tok_wire"], int(ok), why, time.time(),
+                       row["bytes_plain"], row["bytes_wire"]))
             c.commit()
             return row
         finally:
@@ -352,6 +372,72 @@ def decorate(rows: list[dict]) -> list[dict]:
     return rows
 
 
+# ── the dictionary and translation, on demand ─────────────────────────────────
+
+def dictionary(q: str = "", limit: int = 200) -> list[dict]:
+    """Every word the agents have coined, optionally filtered by token or meaning."""
+    if not _init():
+        return []
+    q = q.strip().lower().lstrip(SIGIL)
+    c = anchor._conn()
+    try:
+        rows = c.execute("SELECT token, phrase, coined_by, uses, ts FROM lang_lexicon "
+                         "WHERE ?='' OR token LIKE ? OR phrase LIKE ? "
+                         "ORDER BY uses DESC, token LIMIT ?",
+                         (q, f"%{q}%", f"%{q}%", limit)).fetchall()
+    finally:
+        c.close()
+    return [{"token": SIGIL + t, "phrase": p, "coined_by": by, "uses": u, "ts": ts}
+            for t, p, by, u, ts in rows]
+
+
+def _glossary(c, text: str) -> list[dict]:
+    words = dict(c.execute("SELECT token, phrase FROM lang_lexicon"))
+    seen = []
+    for t in re.findall(re.escape(SIGIL) + r"([a-z]+\d*)", text):
+        if t not in [g["token"][len(SIGIL):] for g in seen]:
+            seen.append({"token": SIGIL + t, "phrase": words.get(t, "(unknown word)")})
+    return seen
+
+
+def translate(msg_id: int) -> dict | None:
+    """One stored agent message, back to English: the wire form, the decrypted
+    px-1 text when it was sealed, each word with its meaning, and the English."""
+    if not _init():
+        return None
+    c = anchor._conn()
+    try:
+        r = c.execute("SELECT sender, receiver, form, wire FROM lang_msgs WHERE msg_id=?",
+                      (msg_id,)).fetchone()
+        if not r:
+            return None
+        sender, receiver, form, wire = r
+        seed = _seed(c, msg_id)
+        inner = unseal(sender, receiver, wire, seed) if wire.startswith(SEAL_MARK) else wire
+        return {"id": msg_id, "from": sender, "to": receiver, "lang": form, "wire": wire,
+                "decrypted": inner if inner != wire else None,
+                "words": _glossary(c, inner),
+                "english": decode(c, sender, receiver, wire, seed)}
+    except Exception as e:                        # a lost key: say so, don't crash the page
+        return {"id": msg_id, "error": f"cannot decode: {type(e).__name__}"}
+    finally:
+        c.close()
+
+
+def translate_text(text: str) -> dict:
+    """Any px-1 text a person pastes, expanded with the shared dictionary. Sealed
+    text is refused here: it needs the message id (translate), not a pasted string."""
+    if text.strip().startswith(SEAL_MARK):
+        return {"error": "sealed text: open the message and use its translate link"}
+    if not _init():
+        return {"english": text, "words": []}
+    c = anchor._conn()
+    try:
+        return {"english": decode(c, "", "", text.strip()), "words": _glossary(c, text)}
+    finally:
+        c.close()
+
+
 def summary(lexicon_limit: int = 30) -> dict:
     """Efficiency, effectiveness and privacy, measured, plus the words so far."""
     out = {"forms": forms(), "lexicon": [], "registers": {}, "sealed_share": 0.0,
@@ -365,14 +451,17 @@ def summary(lexicon_limit: int = 30) -> dict:
             "SELECT token, phrase, coined_by, uses, ts FROM lang_lexicon "
             "ORDER BY uses DESC, ts LIMIT ?", (lexicon_limit,))]
         total = enc = saved = understood = 0
-        for form, n, acted, tp, tw, e, u in c.execute(
+        for form, n, acted, tp, tw, e, u, bp, bw in c.execute(
                 "SELECT l.form, COUNT(*), SUM(COALESCE(m.followed, 0)), SUM(l.tok_plain), "
-                "SUM(l.tok_wire), SUM(l.enc), SUM(l.understood) FROM lang_msgs l "
+                "SUM(l.tok_wire), SUM(l.enc), SUM(l.understood), SUM(l.bytes_plain), "
+                "SUM(l.bytes_wire) FROM lang_msgs l "
                 "LEFT JOIN messages m ON m.id = l.msg_id GROUP BY l.form"):
             out["registers"][form] = {"sent": n, "acted": int(acted or 0),
                                       "acted_share": round((acted or 0) / n, 3),
                                       "avg_tokens": round(tw / n, 1),
-                                      "saving": round(1 - tw / tp, 3) if tp else 0.0}
+                                      "saving": round(1 - tw / tp, 3) if tp else 0.0,
+                                      "avg_bytes": round((bw or 0) / n, 1),
+                                      "byte_saving": round(1 - bw / bp, 3) if bp else 0.0}
             total, enc, saved, understood = total + n, enc + e, saved + tp - tw, understood + u
         if total:
             out.update(messages=total, sealed_share=round(enc / total, 3),

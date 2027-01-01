@@ -2409,6 +2409,22 @@ class Handler(BaseHTTPRequestHandler):
                 "turn": _S["turn"],
                 "brain": brain.brain_name(),
             }))
+        if self.path.startswith("/api/lang/"):
+            import lingo
+            from urllib.parse import parse_qs, urlparse
+            u = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if u.path == "/api/lang/dictionary":
+                return self._send(200, json.dumps({"words": lingo.dictionary(q.get("q", "")[:80])}))
+            if u.path == "/api/lang/translate":
+                if q.get("id", "").isdigit():
+                    t = lingo.translate(int(q["id"]))
+                    return self._send(200 if t else 404, json.dumps(t or {"error": "no such message"}))
+                return self._send(200, json.dumps(lingo.translate_text(q.get("text", "")[:2000])))
+            return self._send(404, json.dumps({"error": "not found"}))
+        if self.path == "/language":
+            self._count_view()
+            return self._send(200, LANGUAGE_PAGE, "text/html; charset=utf-8")
         if self.path == "/api/lang":
             import lingo                              # the agents' own language, measured
             return self._send(200, json.dumps(lingo.summary()))
@@ -2938,7 +2954,8 @@ PALETTE_JS = "const C=" + json.dumps(PALETTE) + ";"
 # own rules: the nav, the gate marker, the one icon set, the focus ring.
 NAV_GROUPS = (
     (("/map", "Map"), ("/map3d", "3D world"), ("/babylon", "Babylon"), ("/utopia", "Utopia")),
-    (("/agents", "Agents"), ("/chats", "Chats"), ("/comms", "Conversations"), ("/network", "Network"),
+    (("/agents", "Agents"), ("/chats", "Chats"), ("/comms", "Conversations"), ("/language", "Language"),
+     ("/network", "Network"),
      ("/skills", "Skills"), ("/leaderboard", "Leaderboard"), ("/work", "Workboard")),
     (("/flow", "Decision flow"), ("/rules", "Rules"), ("/logs", "Logs")),
     (("/models", "Models"), ("/mechanic", "Mechanic"), ("/improve", "Self-improvement"),
@@ -3588,6 +3605,65 @@ tfrom.onchange=render; tto.onchange=render;
 load(); setInterval(load,2000);
 </script>
 </html>""")
+
+
+LANGUAGE_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Language — Phoenix</title>
+<style>
+/*TOKENS*/
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
+header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:15px;margin:0}.meta{color:var(--dim);font-size:12px;margin-left:auto}
+main{max-width:1150px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}.wide{grid-column:1/-1}
+.card h2{font-size:12px;font-weight:500;color:var(--dim);margin:0;padding:12px 16px;border-bottom:1px solid var(--line)}
+.body{max-height:460px;overflow:auto;padding:0}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:11px;font-weight:400}
+.tok{color:var(--gold)}.dim{color:var(--dim)}.wire{word-break:break-all}
+input{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:8px;font:inherit}
+.pad{padding:12px 16px}.out{padding:12px 16px;white-space:pre-wrap}
+button{background:none;border:1px solid var(--line);color:var(--gold);border-radius:4px;padding:4px 8px;font:inherit;cursor:pointer}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>Language</h1><span class=meta id=meta>—</span></header>
+<main>
+  <div class=card><h2>Dictionary: words the agents coined</h2>
+    <div class=pad><input id=q placeholder="Search a word or its meaning" aria-label="Search the dictionary"></div>
+    <div class=body><table><thead><tr><th>Word</th><th>Meaning</th><th>Coined by</th><th>Uses</th></tr></thead>
+    <tbody id=dict></tbody></table></div></div>
+  <div class=card><h2>Translate</h2>
+    <div class=pad><input id=tx placeholder="Paste agent text, e.g. bob, §strq today" aria-label="Agent text to translate"></div>
+    <div class=out id=txo><span class=dim>English appears here.</span></div>
+    <div class=pad><table><thead><tr><th>Form</th><th>Messages</th><th>Acted on</th><th>Model tokens vs English</th><th>Bytes vs English</th></tr></thead>
+    <tbody id=forms></tbody></table></div></div>
+  <div class="card wide"><h2>Recent agent messages: tap Translate to read one in English</h2>
+    <div class=body><table><thead><tr><th>From → to</th><th>Form</th><th>As sent</th><th></th></tr></thead>
+    <tbody id=msgs></tbody></table></div></div>
+</main>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=x=>(x>0?'−':'+')+Math.abs(Math.round(x*100))+'%';
+async function dict(){const d=await (await fetch('/api/lang/dictionary?q='+encodeURIComponent(q.value))).json();
+  document.getElementById('dict').innerHTML=d.words.map(w=>`<tr><td class=tok>${esc(w.token)}</td><td>${esc(w.phrase)}</td><td class=dim>${esc(w.coined_by)}</td><td>${w.uses}</td></tr>`).join('')||'<tr><td colspan=4 class=dim>No words yet. Agents coin one after a phrase is used 3 times.</td></tr>'}
+function show(t){const o=document.getElementById('txo');if(t.error){o.textContent=t.error;return}
+  o.innerHTML=(t.decrypted?`<div class=dim>Decrypted</div><div class=wire>${esc(t.decrypted)}</div>`:'')+
+  (t.words&&t.words.length?`<div class=dim>Words</div>`+t.words.map(w=>`<span class=tok>${esc(w.token)}</span> = ${esc(w.phrase)}`).join('<br>'):'')+
+  `<div class=dim>English</div><div>${esc(t.english)}</div>`}
+async function tr(id){show(await (await fetch('/api/lang/translate?id='+id)).json());document.getElementById('txo').scrollIntoView({block:'nearest'})}
+let tt;tx.addEventListener('input',()=>{clearTimeout(tt);tt=setTimeout(async()=>{if(!tx.value.trim())return;
+  show(await (await fetch('/api/lang/translate?text='+encodeURIComponent(tx.value))).json())},250)});
+let qt;q.addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(dict,200)});
+async function load(){const s=await (await fetch('/api/lang')).json();
+  document.getElementById('meta').textContent=`${s.messages} agent messages · ${s.lexicon.length} words · ${Math.round(s.sealed_share*100)}% sealed`;
+  document.getElementById('forms').innerHTML=Object.entries(s.registers).map(([f,r])=>`<tr><td>${esc(f)}</td><td>${r.sent}</td><td>${Math.round(r.acted_share*100)}%</td><td>${pct(r.saving)}</td><td>${pct(r.byte_saving)}</td></tr>`).join('');
+  const c=await (await fetch('/api/netdata')).json();
+  document.getElementById('msgs').innerHTML=(c.recent||[]).filter(m=>m.lang).map(m=>`<tr><td>${esc(m.from)} → ${esc(m.to)}</td><td class=dim>${esc(m.lang)}${m.enc?' (sealed)':''}</td><td class=wire>${esc(m.wire)}</td><td><button data-id="${m.id}">Translate</button></td></tr>`).join('')||'<tr><td colspan=4 class=dim>No agent messages yet.</td></tr>'}
+document.getElementById('msgs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tr(b.dataset.id)});
+dict();load();setInterval(load,10000);
+</script>
+""")
 
 
 SKILLS_PAGE = _page("""<!doctype html><html lang=en><meta charset=utf-8>
