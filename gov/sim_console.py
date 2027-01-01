@@ -1119,6 +1119,13 @@ def _agency_turn() -> None:
         anchor.record(_S["turn"], "error", f"agency turn failed: {e}"[:300])
 
 
+_CLIENTS_LOCKED = {
+    "disabled": {"error": "adding your own clients is off: set CONSOLE_TOKEN (or ADMIN_TOKEN) on the server first",
+                 "needs": "server-token"},
+    "token": {"error": "console token required", "needs": "console"},
+}
+
+
 def _jobs() -> list:
     """The client jobs for /v2: agency briefs, or workspace tasks when the agency is off."""
     ag = _agency()
@@ -2523,6 +2530,15 @@ class Handler(BaseHTTPRequestHandler):
                 lessons_count=anchor.skills_count(), careers=anchor.careers(40),
                 tiers=economy.TIERS, workshop=_workshop(), language=_lingo_summary(),
                 jobs=_jobs(), agency=_agency_view())))
+        if _route == "/api/v2/clients":           # your own clients: private, owner only
+            ok, why = self._reset_secret_ok()
+            if not ok:
+                return self._send(403 if why == "disabled" else 401, json.dumps(_CLIENTS_LOCKED[why]))
+            ag = _agency()
+            if not ag:
+                return self._send(404, json.dumps({"error": "the agency is off (AGENCY=0)"}))
+            return self._send(200, json.dumps({"briefs": ag.mine(), "samples": ag.samples_on(),
+                                               "stats": ag.stats()}))
         if self.path == "/api/workdata":
             import workspace as WS
             WS.init()
@@ -2899,6 +2915,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(improve.reject(int(body.get("id") or 0),
                                                                  str(body.get("reason") or ""), actor)))
             return self._send(404, json.dumps({"error": "no such improve action"}))
+        if self.path in ("/api/v2/client", "/api/v2/samples"):   # your own clients: owner only
+            ok, why = self._reset_secret_ok()
+            if not ok:
+                return self._send(403 if why == "disabled" else 401, json.dumps(_CLIENTS_LOCKED[why]))
+            ag = _agency()
+            if not ag:
+                return self._send(404, json.dumps({"error": "the agency is off (AGENCY=0)"}))
+            body = self._read_json()
+            if self.path == "/api/v2/samples":
+                return self._send(200, json.dumps({"ok": True, "samples": ag.set_samples(bool(body.get("on")))}))
+            res = ag.add_brief(body, _S["turn"])
+            return self._send(200 if res.get("ok") else 400, json.dumps(res))
         if self.path == "/api/v2/brief":                # the agency's gate: send a draft to its client
             body = self._read_json()
             ag = _agency()
@@ -2908,6 +2936,10 @@ class Handler(BaseHTTPRequestHandler):
                 bid = 0
             if not ag or not bid or body.get("decision") not in ("approve", "reject"):
                 return self._send(400, json.dumps({"error": "id and decision (approve or reject) required"}))
+            if ag.is_real(bid):                          # a private client's draft: owner only
+                ok, why = self._reset_secret_ok()
+                if not ok:
+                    return self._send(403 if why == "disabled" else 401, json.dumps(_CLIENTS_LOCKED[why]))
             return self._send(200, json.dumps(ag.decide(bid, body["decision"], _S["turn"])))
         if self.path == "/api/resume":
             body = self._read_json()
