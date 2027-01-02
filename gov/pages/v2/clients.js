@@ -78,7 +78,7 @@ function form() {
   field('about', 'What they do', 'A flower shop in Kampala', 200);
   field('audience', 'Who it is for', 'people buying a gift', 100);
   const kl = el('label', '', 'What to write'), k = el('select'); k.name = 'kind';
-  for (const [v, t] of [['email', 'Email (25–60 words)'], ['post', 'Social post (12–45 words)'], ['landing', 'Landing page (40–110 words)']]) {
+  for (const [v, t] of [['email', 'Email (25–60 words)'], ['post', 'Social post (12–45 words)'], ['landing', 'Landing page (40–110 words)'], ['training', 'RC Labs training set (10–20 examples)'], ['testset', 'RC Labs test set (10–20 questions)']]) {
     const o = el('option', '', t); o.value = v; k.appendChild(o);
   }
   kl.appendChild(k); f.appendChild(kl);
@@ -122,6 +122,17 @@ function item(b) {
       try { await navigator.clipboard.writeText(b.draft); toast('Copied.'); } catch (e) { toast('Could not copy. Select the text and copy it by hand.'); }
     });
     it.appendChild(cp);
+    if (b.kind === 'training' || b.kind === 'testset') {
+      const dl = el('button', 'btn', 'Download .jsonl');
+      dl.addEventListener('click', () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([b.draft + '\n'], { type: 'application/jsonl' }));
+        a.download = `${b.kind}-${b.id}.jsonl`; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      });
+      it.appendChild(dl);
+      it.appendChild(el('div', 'why', 'The checks cover format, not facts. Read the answers before you approve.'));
+    }
   } else if (b.note && b.status === 'drafting') it.appendChild(el('div', 'meta', 'Fixing: ' + b.note));
   if (b.status === 'ready') it.appendChild(gateButtons('brief-' + b.id));
   return it;

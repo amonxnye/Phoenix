@@ -73,7 +73,7 @@ main{max-width:1200px;margin:0 auto;padding:40px 24px 96px}
 .tile.you{box-shadow:inset 0 0 0 2px #ff9500,var(--shadow)}
 .kind{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:980px;font-size:12px;font-weight:600;
   color:var(--k);background:color-mix(in srgb,var(--k) 12%,#fff)}
-.k-email{--k:#0066cc}.k-post{--k:#c4164f}.k-landing{--k:#8944ab}.k-decision{--k:#c93400}.k-app{--k:#0e7490}
+.k-email{--k:#0066cc}.k-post{--k:#c4164f}.k-landing{--k:#8944ab}.k-decision{--k:#c93400}.k-app{--k:#0e7490}.k-training{--k:#1d7a3a}.k-testset{--k:#a15c00}
 .tile h3{margin:0;font-size:17px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
 .tile .client{font-size:14px;color:var(--dim)}
 .tile .foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px}
