@@ -13,7 +13,14 @@ const HUES = ['#0a84ff', '#ff9500', '#34c759', '#ff2d55', '#af52de', '#30b0c7', 
 const agentColor = (uid) => { let h = 0; for (const ch of String(uid)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return HUES[h % HUES.length]; };
 const ROLE = { villager: 'Associate', foreman: 'Lead', delegate: 'Manager', steward: 'Partner', leader: 'Principal' };
 const roleName = (r) => ROLE[r] || r;
-const KIND = { email: 'Email', post: 'Post', landing: 'Landing page' };
+const KIND = { email: 'Email', post: 'Post', landing: 'Landing page', training: 'Training set', testset: 'Test set' };
+const DATA = { training: 1, testset: 1 };            // RC Labs model data: JSONL, one example per line
+function download(b) {                               // the approved set as a .jsonl file for RC Labs
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([b.draft + '\n'], { type: 'application/jsonl' }));
+  a.download = `${b.kind}-${b.id}.jsonl`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 const who = (id) => (id === 'chief' ? 'Chief Governor' : id === 'you' ? 'You' : id === 'board' ? 'Board' : id);
 
 function face(uid, lg) {
@@ -245,6 +252,11 @@ function sheetOwn(body, id) {
     const cp = el('button', 'btn', 'Copy text'); cp.style.cssText = 'margin-top:12px;flex:none;width:auto';
     cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.draft); toast('Copied.'); } catch (_) { toast('Could not copy. Select the text and copy it by hand.'); } });
     body.appendChild(cp);
+    if (DATA[b.kind]) {
+      const dl = el('button', 'btn', 'Download .jsonl'); dl.style.cssText = 'margin:12px 0 0 8px;flex:none;width:auto';
+      dl.addEventListener('click', () => download(b)); body.appendChild(dl);
+      body.appendChild(el('div', 'why', 'The checks cover format, size, repeats, secrets and overlap, not whether each answer is true. Read the answers before you approve, then upload the file in RC Labs.'));
+    }
     body.appendChild(el('h3', '', `Checks · ${b.checks.filter((c) => c.ok).length} of ${b.checks.length} pass`));
     const ul = el('ul', 'checks'); for (const c of b.checks) { const li = el('li', c.ok ? 'ok' : 'no'); li.append(c.name + ' ', el('span', '', c.detail)); ul.appendChild(li); }
     body.appendChild(ul);
@@ -263,7 +275,7 @@ function sheetNew(body) {
   field('about', 'What they do', 'A flower shop in Kampala', 200);
   field('audience', 'Who it is for', 'people buying a gift', 100);
   const kl = el('label', '', 'What to write'), k = el('select'); k.name = 'kind';
-  for (const [val, t] of [['email', 'Email (25–60 words)'], ['post', 'Social post (12–45 words)'], ['landing', 'Landing page (40–110 words)']]) { const o = el('option', '', t); o.value = val; k.appendChild(o); }
+  for (const [val, t] of [['email', 'Email (25–60 words)'], ['post', 'Social post (12–45 words)'], ['landing', 'Landing page (40–110 words)'], ['training', 'RC Labs training set (10–20 examples)'], ['testset', 'RC Labs test set (10–20 questions)']]) { const o = el('option', '', t); o.value = val; k.appendChild(o); }
   kl.appendChild(k); f.appendChild(kl);
   field('topic', 'Topic', 'Valentine’s Day bouquets', 120, true);
   field('must', 'Words it must include (commas, up to 5)', 'bouquet, order by Friday', 220);
